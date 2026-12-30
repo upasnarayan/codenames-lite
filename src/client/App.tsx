@@ -15,6 +15,7 @@ async function api<T>(path: string, input?: unknown): Promise<T> {
     body: input === undefined ? undefined : JSON.stringify(input)
   });
   const result = await response.json();
+  if (response.status === 401 && result.accessRequired) window.location.reload();
   if (!response.ok) throw new ApiError(result.error ?? "Request failed. Please try again.", response.status);
   return result as T;
 }
@@ -321,6 +322,9 @@ export function App() {
         <span>word<span className="brand-lite">conn</span></span>
       </a>
       <div className="header-actions">
+        <button className="text-button" onClick={() => {
+          void api("/api/access/logout", {}).then(() => window.location.assign("/")).catch(err => setError(errorText(err)));
+        }}>Lock site</button>
         <span className="header-label">A multiplayer word game</span>
         <label className="theme-picker" htmlFor="color-theme">Theme
           <select id="color-theme" value={theme} onChange={event => {

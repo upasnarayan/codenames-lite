@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { isCategory } from "../shared/categories.js";
 import { act, addPlayer, GameError, newPlayer, newRoom, parseAction, ROOM_LIFETIME, viewFor, type Room } from "./game.js";
 import type { RoomStore } from "./store.js";
+import { WebsiteAccess } from "./access.js";
 
 const COOKIE = "wordconn_session";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -17,6 +18,7 @@ interface Options {
   store: RoomStore;
   publicOrigin?: string;
   staticDirectory?: string;
+  accessPassword?: string;
 }
 
 interface Connection {
@@ -25,6 +27,8 @@ interface Connection {
   playerId: string;
   sessionHash: string;
   alive: boolean;
+  accessExpiresAt: number;
+  accessId: string;
 }
 
 function session(req: IncomingMessage): string | null {
@@ -38,11 +42,8 @@ function json(res: ServerResponse, status: number, value: unknown): void {
   res.end(JSON.stringify(value));
 }
 
-async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
-  if (!req.headers["content-type"]?.startsWith("application/json")) {
-    throw new GameError("Send JSON with Content-Type: application/json.", 415);
-  }
-  const text = await new Promise<string>((resolveBody, reject) => {
+async function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise<string>((resolveBody, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     const onData = (chunk: Buffer): void => {
@@ -59,6 +60,13 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
     req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
+}
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!req.headers["content-type"]?.startsWith("application/json")) {
+    throw new GameError("Send JSON with Content-Type: application/json.", 415);
+  }
+  const text = await readBody(req);
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -73,6 +81,7 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 export function createApplication(options: Options) {
   const { store } = options;
+  const access = new WebsiteAccess(options.accessPassword);
   const directory = resolve(options.staticDirectory ?? "dist/client");
   const queues = new Map<string, Promise<void>>();
   const connections = new Set<Connection>();
@@ -168,6 +177,7 @@ export function createApplication(options: Options) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
     res.setHeader("Content-Security-Policy",
       `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ${origin().replace(/^http/, "ws")}; ` +
       "img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
@@ -176,14 +186,53 @@ export function createApplication(options: Options) {
       json(res, 200, { status: "ok" });
       return;
     }
+    if (req.method === "POST") {
+      checkOrigin(req);
+      rateLimit(`ip:${req.socket.remoteAddress}`, 240);
+    }
+    if (req.method === "POST" && url.pathname === "/access") {
+      rateLimit(`access:${req.socket.remoteAddress}`, 10);
+      if (!req.headers["content-type"]?.startsWith("application/x-www-form-urlencoded")) {
+        throw new GameError("Use the website sign-in form.", 415);
+      }
+      const password = new URLSearchParams(await readBody(req)).get("password");
+      if (access.accepts(password)) {
+        access.authorize(res, origin().startsWith("https:"));
+        const next = url.searchParams.get("next") ?? "/";
+        const safe = /^\/room\/[A-Z2-9]{6}$/.test(next) ? next : "/";
+        res.writeHead(303, { Location: safe });
+        res.end();
+      } else {
+        await loginPage(res, url.searchParams.get("next") ?? "/", "That password is incorrect.", 401);
+      }
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/access/logout") {
+      access.lock(res, origin().startsWith("https:"));
+      const accessId = hash(access.identifier(req));
+      for (const connection of connections) {
+        if (connection.accessId === accessId) connection.ws.close(4001, "Website locked.");
+      }
+      json(res, 200, { locked: true });
+      return;
+    }
+    const loginAsset = ["/access.css", "/favicon.svg"].includes(url.pathname);
+    if (!access.expiresAt(req) && !loginAsset) {
+      if (url.pathname.startsWith("/api/")) {
+        json(res, 401, { error: "Enter the website password to continue.", accessRequired: true });
+      } else if (req.method === "GET" || req.method === "HEAD") {
+        await loginPage(res, url.pathname, "");
+      } else {
+        throw new GameError("Enter the website password to continue.", 401);
+      }
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/catalog") {
       rateLimit(`catalog:${req.socket.remoteAddress}`, 30);
       json(res, 200, await store.catalogStats());
       return;
     }
     if (req.method === "POST") {
-      checkOrigin(req);
-      rateLimit(`ip:${req.socket.remoteAddress}`, 240);
       const token = session(req);
       if (token) rateLimit(`session:${hash(token)}`, 120);
     }
@@ -292,6 +341,13 @@ export function createApplication(options: Options) {
     res.end(req.method === "HEAD" ? undefined : content);
   }
 
+  async function loginPage(res: ServerResponse, next: string, error: string, status = 200): Promise<void> {
+    const page = await readFile(resolve(directory, "access.html"), "utf8");
+    const action = `/access?next=${encodeURIComponent(next)}`;
+    res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(page.replace("{{ACTION}}", action).replace("{{ERROR}}", error));
+  }
+
   const server = createServer((req, res) => {
     void handle(req, res).catch(error => {
       if (!(error instanceof GameError)) console.error("Request failed:", error);
@@ -310,6 +366,8 @@ export function createApplication(options: Options) {
   server.on("upgrade", (req, socket, head) => {
     void (async () => {
       checkOrigin(req);
+      const accessExpiresAt = access.expiresAt(req);
+      if (!accessExpiresAt) throw new GameError("Website password required.", 401);
       rateLimit(`socket:${req.socket.remoteAddress}`, 120);
       const url = new URL(req.url ?? "/", "http://localhost");
       const code = url.searchParams.get("room") ?? "";
@@ -323,7 +381,8 @@ export function createApplication(options: Options) {
         }
         wss.handleUpgrade(req, socket, head, ws => {
           const connection: Connection = {
-            ws, code, playerId: player.id, sessionHash: hash(session(req)!), alive: true
+            ws, code, playerId: player.id, sessionHash: hash(session(req)!), alive: true, accessExpiresAt,
+            accessId: hash(access.identifier(req))
           };
           connections.add(connection);
           ws.on("pong", () => { connection.alive = true; });
@@ -349,7 +408,9 @@ export function createApplication(options: Options) {
 
   const heartbeat = setInterval(() => {
     for (const connection of connections) {
-      if (!connection.alive) {
+      if (connection.accessExpiresAt <= Date.now()) {
+        connection.ws.close(4001, "Website access expired.");
+      } else if (!connection.alive) {
         connection.ws.terminate();
       } else {
         connection.alive = false;

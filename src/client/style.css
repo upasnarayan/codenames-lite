@@ -225,7 +225,8 @@ dialog p { color: var(--muted); font-size: .88rem; }
   .site-header { padding: 18px; gap: 10px; }
   .brand { font-size: 1.15rem; }
   .header-label { display: none; }
-  .header-actions { gap: 0; }
+  .header-actions { gap: 8px; }
+  .header-actions .text-button { font-size: .7rem; padding: 6px; }
   .theme-picker { flex-direction: column; align-items: flex-start; gap: 2px; font-size: .6rem; }
   main { padding: 22px 16px 32px; }
   .home { display: flex; flex-direction: column; gap: 26px; align-items: stretch; padding: 15px 0 30px; }

@@ -1,24 +1,44 @@
 import assert from "node:assert/strict";
 import WebSocket from "ws";
+import { readFileSync } from "node:fs";
 
 const origin = process.argv[2];
 assert.ok(origin && new URL(origin).origin === origin, "Pass the app origin without a trailing slash.");
 
 function player() {
-  let cookie = "";
+  const cookies = new Map();
+  const cookie = () => [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+  function remember(response) {
+    for (const header of response.headers.getSetCookie()) {
+      const pair = header.split(";")[0];
+      const separator = pair.indexOf("=");
+      cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
+    }
+  }
   return {
-    get cookie() { return cookie; },
+    get cookie() { return cookie(); },
+    async signIn() {
+      if (!process.env.WORDCONN_ACCESS_PASSWORD) return;
+      const response = await fetch(origin + "/access", {
+        method: "POST", redirect: "manual",
+        headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ password: process.env.WORDCONN_ACCESS_PASSWORD }),
+        signal: AbortSignal.timeout(30_000)
+      });
+      assert.equal(response.status, 303, "Website sign-in failed");
+      remember(response);
+    },
     async request(path, input) {
       const response = await fetch(origin + path, {
         method: input === undefined ? "GET" : "POST",
-        headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" },
+        headers: { Cookie: cookie(), Origin: origin, "Content-Type": "application/json" },
         body: input === undefined ? undefined : JSON.stringify(input),
         signal: AbortSignal.timeout(30_000)
       });
-      if (response.headers.get("set-cookie")) cookie = response.headers.get("set-cookie").split(";")[0];
+      remember(response);
       const result = await response.json();
       assert.ok(response.ok, `Game request failed (${response.status}): ${result.error ?? "unknown error"}`);
-      return result.room;
+      return result.room ?? result;
     }
   };
 }
@@ -42,6 +62,15 @@ function nextState(socket, predicate) {
 }
 
 const players = Array.from({ length: 4 }, player);
+if (process.env.WORDCONN_ACCESS_PASSWORD) {
+  const locked = await fetch(origin, { signal: AbortSignal.timeout(30_000) });
+  assert.match(await locked.text(), /Enter the site password/);
+  assert.equal((await fetch(origin + "/api/catalog", { signal: AbortSignal.timeout(30_000) })).status, 401);
+}
+for (const client of players) await client.signIn();
+const stats = await players[0].request("/api/catalog");
+const expected = JSON.parse(readFileSync("data/manifest.json", "utf8"));
+assert.ok(stats.words >= expected.words && stats.connections >= expected.connections);
 let room = await players[0].request("/api/rooms", { name: "Deploy check 1", category: "everything" });
 const path = `/api/rooms/${room.code}`;
 for (let index = 1; index < players.length; index++) {

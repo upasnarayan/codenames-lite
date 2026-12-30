@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#141612" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/access.css" />
+    <title>WordConn · Sign in</title>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="/">word<span>conn</span></a>
+      <h1>Enter the site password</h1>
+      <p>Ask the host for access.</p>
+      <p class="error" role="alert">{{ERROR}}</p>
+      <form method="post" action="{{ACTION}}">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required autofocus autocomplete="current-password" maxlength="1024" />
+        <button type="submit">Continue</button>
+      </form>
+    </main>
+  </body>
+</html>

@@ -76,6 +76,24 @@ jobs:
           fi
           printf '::add-mask::%s\n' "$DATABASE_PASSWORD"
           export DATABASE_PASSWORD
+          WEBSITE_PASSWORD=""
+          vault_exists=$(az keyvault list --resource-group "$RESOURCE_GROUP" \
+            --query "[?name=='${APP_NAME}-vault'].name | [0]" -o tsv)
+          if [ -n "$vault_exists" ]; then
+            WEBSITE_PASSWORD=$(az keyvault secret show --vault-name "$vault_exists" \
+              --name website-password --query value -o tsv)
+          else
+            WEBSITE_PASSWORD=$(node -e 'console.log(require("node:crypto").randomBytes(24).toString("base64url"))')
+          fi
+          printf '::add-mask::%s\n' "$WEBSITE_PASSWORD"
+          export WEBSITE_PASSWORD
+          DEPLOYMENT_PRINCIPAL=$(az identity show --resource-group "$RESOURCE_GROUP" \
+            --name "${APP_NAME}-github" --query principalId -o tsv)
+          OWNER_IDS=$(az role assignment list --scope \
+            "$(az group show --name "$RESOURCE_GROUP" --query id -o tsv)" \
+            --include-inherited --fill-principal-name false \
+            --query "[?principalType=='User' && roleDefinitionName=='Owner'].principalId" -o json)
+          export DEPLOYMENT_PRINCIPAL OWNER_IDS
           node --input-type=module -e '
             import {writeFileSync} from "node:fs";
             const value = input => ({value:input});
@@ -147,12 +165,19 @@ jobs:
                 appName:value(process.env.APP_NAME),
                 postgresHost:value(process.env.PG_HOST),
                 location:value(process.env.REGION),
-                databasePassword:value(process.env.DATABASE_PASSWORD)
+                databasePassword:value(process.env.DATABASE_PASSWORD),
+                websitePassword:value(process.env.WEBSITE_PASSWORD),
+                deploymentPrincipalId:value(process.env.DEPLOYMENT_PRINCIPAL),
+                ownerObjectIds:value([...new Set(JSON.parse(process.env.OWNER_IDS))])
               }
             }), {mode:0o600});
           '
           az deployment group create --resource-group "$RESOURCE_GROUP" \
             --name wordconn-app --template-file infra/app.bicep --parameters @app-parameters.json -o none
+          app_id=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query id -o tsv)
+          az rest --method post \
+            --url "https://management.azure.com$app_id/config/configreferences/appsettings/refresh?api-version=2022-03-01" \
+            -o none
           IPS=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
             --query outboundIpAddresses -o tsv)
           test -n "$IPS"
@@ -184,7 +209,7 @@ jobs:
           app_origin=$(az webapp config appsettings list \
             --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
             --query "[?name=='APP_ORIGIN'].value | [0]" -o tsv)
-          if [ -z "$app_origin" ]; then
+          if [ -z "$app_origin" ] || [[ "$app_origin" == https://*.azurewebsites.net ]]; then
             app_origin="https://$hostname"
           fi
           az webapp update --resource-group "$RESOURCE_GROUP" \
@@ -220,8 +245,17 @@ jobs:
         run: |
           hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query defaultHostName -o tsv)
           curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors "https://$hostname/api/health"
+          WORDCONN_ACCESS_PASSWORD=$(az keyvault secret show --vault-name "${APP_NAME}-vault" \
+            --name website-password --query value -o tsv)
+          printf '::add-mask::%s\n' "$WORDCONN_ACCESS_PASSWORD"
+          export WORDCONN_ACCESS_PASSWORD
+          umask 077
           curl --fail --silent --show-error --max-time 60 \
-            "https://$hostname/api/catalog" -o catalog-stats.json
+            -H "Origin: https://$hostname" \
+            --data-urlencode "password=$WORDCONN_ACCESS_PASSWORD" \
+            --cookie-jar access-cookies.txt "https://$hostname/access" -o /dev/null
+          curl --fail --silent --show-error --max-time 60 \
+            --cookie access-cookies.txt "https://$hostname/api/catalog" -o catalog-stats.json
           node --input-type=module -e '
             import {readFileSync} from "node:fs";
             import assert from "node:assert/strict";
@@ -233,3 +267,4 @@ jobs:
             console.log("Live PostgreSQL catalog:", JSON.stringify(actual));
           '
           node scripts/smoke-live.mjs "https://$hostname"
+          rm -f access-cookies.txt

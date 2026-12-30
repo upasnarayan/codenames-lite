@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
+      - run: npm ci --omit=dev --ignore-scripts --no-fund
       - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -40,15 +41,11 @@ jobs:
           hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
             --query defaultHostName -o tsv)
           curl --fail --silent --show-error --max-time 60 "https://$hostname/api/health"
-          curl --fail --silent --show-error --max-time 60 \
-            "https://$hostname/api/catalog" -o catalog-stats.json
-          node --input-type=module -e '
-            import {readFileSync} from "node:fs";
-            import assert from "node:assert/strict";
-            const stats=JSON.parse(readFileSync("catalog-stats.json","utf8"));
-            const expected=JSON.parse(readFileSync("data/manifest.json","utf8"));
-            assert.ok(stats.words >= expected.words && stats.connections >= expected.connections);
-          '
+          WORDCONN_ACCESS_PASSWORD=$(az keyvault secret show --vault-name "${APP_NAME}-vault" \
+            --name website-password --query value -o tsv)
+          printf '::add-mask::%s\n' "$WORDCONN_ACCESS_PASSWORD"
+          export WORDCONN_ACCESS_PASSWORD
+          node scripts/smoke-live.mjs "https://$hostname"
           exists=$(az group exists --name "$LEGACY_GROUP" -o tsv)
           if [ "$exists" = "false" ]; then
             echo "Previous resource group is already absent."
