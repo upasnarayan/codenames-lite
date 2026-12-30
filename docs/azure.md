@@ -27,7 +27,12 @@ Repository Actions variables:
 | `AZURE_SUBSCRIPTION_ID` | Target subscription ID |
 | `AZURE_RESOURCE_GROUP` | `rg-wordconn` |
 | `AZURE_WEBAPP_NAME` | `wordconn` |
-| `AZURE_POSTGRES_HOST` | `wordconn-data.postgres.database.azure.com` |
+| `AZURE_POSTGRES_HOST` | Actual database hostname, such as `wordconn-data-ca.postgres.database.azure.com` |
+
+`AZURE_LOCATION` can pin subsequent provisioning to the successful region. When
+West US 3 fails, the fallback uses a fresh `-ca` server name because Azure can
+retain a failed name's original location even after its resource returns 404.
+After a fallback, keep `AZURE_POSTGRES_HOST` aligned with the resulting server.
 
 When renaming a repository, update the identity's federated subject to match the
 exact subject emitted by GitHub. Some repositories include numeric owner and

@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 45
     env:
       RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      DEFAULT_REGION: ${{ vars.AZURE_LOCATION || 'westus3' }}
     permissions:
       contents: read
       id-token: write
@@ -53,6 +54,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Provision WordConn resources
+        id: provision
         if: inputs.provision
         env:
           APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
@@ -89,7 +91,7 @@ jobs:
           DB_SERVER="${PG_HOST%%.*}"
           existing_region=$(az postgres flexible-server list --resource-group "$RESOURCE_GROUP" \
             --query "[?name=='$DB_SERVER'].location | [0]" -o tsv)
-          REGION="${existing_region:-westus3}"
+          REGION="${existing_region:-$DEFAULT_REGION}"
           REGION=$(printf '%s' "$REGION" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
           if ! az deployment group create --resource-group "$RESOURCE_GROUP" \
             --name wordconn-database --template-file infra/main.bicep \
@@ -120,6 +122,16 @@ jobs:
                 --timeout 1200 --interval 20
             fi
             REGION=canadacentral
+            DB_SERVER="${DB_SERVER%-ca}-ca"
+            PG_HOST="$DB_SERVER.postgres.database.azure.com"
+            export PG_HOST
+            node --input-type=module -e '
+              import {readFileSync,writeFileSync} from "node:fs";
+              const file="deployment-parameters.json";
+              const data=JSON.parse(readFileSync(file,"utf8"));
+              data.parameters.postgresName.value=process.env.PG_HOST.split(".")[0];
+              writeFileSync(file,JSON.stringify(data),{mode:0o600});
+            '
             az deployment group create --resource-group "$RESOURCE_GROUP" \
               --name wordconn-database --template-file infra/main.bicep \
               --parameters @deployment-parameters.json "location=$REGION" -o none
@@ -150,10 +162,11 @@ jobs:
               --server-name "${PG_HOST%%.*}" --name "app-${IP//./-}" \
               --start-ip-address "$IP" --end-ip-address "$IP" -o none
           done
+          echo "postgres_host=$PG_HOST" >> "$GITHUB_OUTPUT"
       - name: Configure the existing web app
         env:
           APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
-          PG_HOST: ${{ vars.AZURE_POSTGRES_HOST }}
+          PG_HOST: ${{ steps.provision.outputs.postgres_host || vars.AZURE_POSTGRES_HOST }}
         run: |
           set -euo pipefail
           for setting in PGUSER PGPASSWORD; do
