@@ -1,4 +1,5 @@
 export const CATEGORIES = [
+  { id: "everything", name: "Everything", description: "Words from every category." },
   { id: "general", name: "General Knowledge", description: "Everyday words and a mix of subjects." },
   { id: "history", name: "History", description: "People, places, objects, and events from the past." },
   { id: "geography", name: "Geography", description: "Countries, cities, landmarks, and landscapes." },

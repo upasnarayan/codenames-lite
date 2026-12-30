@@ -16,7 +16,7 @@ const store = process.env.PGHOST
 await store.prune();
 const application = createApplication({ store, publicOrigin });
 application.server.listen(port, "0.0.0.0", () => {
-  console.log(`Codenames Lite listening at ${publicOrigin}; storage: ${process.env.PGHOST ? "PostgreSQL" : "local files"}`);
+  console.log(`WordConn listening at ${publicOrigin}; storage: ${process.env.PGHOST ? "PostgreSQL" : "local files"}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

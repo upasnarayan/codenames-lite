@@ -1,0 +1,15 @@
+{
+  "version": "dfc9c22706370ed77a7eab3eee7aaa5a3eb5eaa8a0f5deb7cc846d65bd044d3d",
+  "source": {
+    "id": "wordnet-3.0",
+    "url": "https://wordnet.princeton.edu/",
+    "archiveUrl": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip",
+    "archiveSha256": "cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab59",
+    "license": "WordNet-3.0"
+  },
+  "words": 77130,
+  "playableWords": 11131,
+  "connections": 8537,
+  "playableConnections": 3193,
+  "wordConnectionLinks": 105677
+}

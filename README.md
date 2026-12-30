@@ -1,5 +1,5 @@
-# codenames-lite
-A lightweight Codenames-inspired multiplayer word game.
+# WordConn
+A multiplayer word-association game.
 
 Dark green is the default theme. The header's **Theme** selector also offers
 Blue, Purple, Rose, Amber, and Teal. The choice is saved on that browser. Each
@@ -64,35 +64,58 @@ device's session. Rooms expire 24 hours after the last saved action.
 
 ## Categories
 
-General Knowledge, History, Geography, Science & Nature, Sports, Literature &
+**Everything** (default), General Knowledge, History, Geography, Science & Nature, Sports, Literature &
 Arts, Food & Drink, Movies & TV, Music, Decades & Eras, Games, and Tech.
 
 The host can change categories in the lobby. A category selects vocabulary, not
 trivia questions. Each board draws 3-4 words from each of five connection groups,
 fills the remaining slots from the category, and shuffles all 25 distinct words.
 Colors and the assassin are assigned independently of the connections.
-Decades & Eras currently mixes the 1980s through 2000s; it does not offer a
-separate decade filter.
+Everything samples connection groups across categories, rather than letting the
+largest category dominate. Decades & Eras includes era-related vocabulary as well
+as the original 1980s-2000s seed; it does not offer a separate decade filter.
 
-Vocabulary is maintained in `src/server/words.ts` and
-`src/server/categories.ts`. Lists were written for this app, not copied from a
-commercial word pack. They are starter lists (90-100 words per themed category)
-and can be expanded there. Do not add duplicates or reduce a pack below 75
-distinct entries. Category labels are in `src/shared/categories.ts`.
+The content catalog contains **77,130 distinct terms**, **8,537 connection
+groups**, and **105,677 word-connection links**, from Princeton WordNet 3.0 and
+the app's original vocabulary. Cross-category duplicates are counted once.
+The original lists in `src/server/words.ts`, `categories.ts`, and `connections.ts`
+are seed material, not the production catalog.
 
-The longer-term vocabulary target is approximately **50,000 distinct words and
-terms across categories**, excluding cross-category duplicates. That expansion
-is not included in this first version. New batches need checks for category
-relevance, familiarity, duplicates, and source licensing; raw list size alone
-does not make a useful board.
+**11,131 terms and 3,193 groups are enabled for play.** The remainder are stored
+for review, not automatically served in games. Dictionary-derived terms need
+at least two tagged occurrences in WordNet's reference corpus, a maximum of
+14 letters, and no flagged sensitive sense. Original seed words remain enabled.
+This historical corpus frequency is only a familiarity heuristic, not a modern
+popularity score or proof that a word or association has been human-reviewed.
+The sensitive-gloss filter is conservative but not comprehensive.
 
-There are currently **107 prototype connection groups** in
-`src/server/connections.ts`. Words can belong to multiple groups. These groups
-are sufficient to exercise selection and review, not a finished content catalog.
-Vocabulary and connection expansion are tracked as follow-up work. The expanded
-catalog will use PostgreSQL tables for words, categories, category membership,
-connections, and word-connection links, with provenance and review status.
-The source-file lists are initial seed data, not the long-term storage design.
+Dictionary groups use synonyms and up to two levels of hyponyms (more specific
+terms), with 4-80 related words and a one-word clue. Groups with at least four
+enabled terms can be sampled. Categories are automatically inferred from lexical
+types and ancestor concepts; some classifications and clues will need editing.
+Source, review status, relation type, eligibility, and usage counts are stored
+separately. This is a substantial content expansion, not a claim that every term
+or connection is familiar, suitable, or manually reviewed.
+
+In production, PostgreSQL stores the catalog in `catalog_words`,
+`catalog_categories`, `catalog_word_categories`, `catalog_connections`, and
+`catalog_connection_words`. `catalog_sources` records provenance and licensing.
+Versioned `catalog_migrations` and checksum-keyed `catalog_imports` make startup
+imports transactional and repeatable. A matching import is skipped on restart;
+failed imports roll back and stop startup rather than silently reverting to
+seed lists. Explicit `reviewed` and `blocked` eligibility decisions survive
+subsequent imports.
+
+Board creation samples eligible groups and words with indexed SQL queries.
+It does not load the full catalog for every game. Local file-storage mode uses
+the same packaged dataset in memory. All groups actually used are copied into
+the room, so catalog edits cannot change existing games or post-game reviews.
+`GET /api/catalog` reports actual SQL counts in production and packaged counts
+locally; it does not expose room secrets.
+
+See [catalog maintenance](docs/catalog.md) for reproduction, SQL queries, and
+content review. WordNet's copyright notice and license are included in
+`data/WORDNET-LICENSE.txt` and linked from the app footer.
 
 Clues cannot be unrevealed board words. Players judge other clue conventions
 (meanings, word parts, proper names) themselves.
@@ -110,10 +133,10 @@ not the actual turn sequence. It excludes clues equal to a board word, reports
 uncovered agents explicitly, and separately lists multi-word-target clues with
 opposing, neutral, or assassin risks.
 
-This is a constrained set-cover calculation over curated associations, not a
+This is a constrained set-cover calculation over saved associations, not a
 claim of an optimal human strategy or a guaranteed win. Untagged associations
-can create additional risks, and the small initial dataset often cannot produce
-a complete plan. Content updates cannot change the groups saved in an existing
+can create additional risks, and the review may not produce a complete plan.
+Content updates cannot change the groups saved in an existing
 game. A rematch clears the old board and connection snapshot.
 
 ## Checks
@@ -151,5 +174,3 @@ with intended players. This is not an access-controlled organization portal.
 Stored data includes display names, board state, action history, and hashed seat
 credentials. The app prunes expired rooms every five minutes and at startup;
 database backups may retain them for the configured retention period.
-
-Unofficial project. Not affiliated with Czech Games Edition.

@@ -1,0 +1,75 @@
+name: Retire previous resources
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      LEGACY_GROUP: ${{ vars.LEGACY_RESOURCE_GROUP }}
+      LEGACY_PREFIX: ${{ vars.LEGACY_RESOURCE_PREFIX }}
+      APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Verify the replacement and inspect previous resources
+        run: |
+          set -euo pipefail
+          test -n "$LEGACY_GROUP" && test -n "$LEGACY_PREFIX" && test -n "$RESOURCE_GROUP"
+          test "$LEGACY_GROUP" != "$RESOURCE_GROUP"
+          hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query defaultHostName -o tsv)
+          curl --fail --silent --show-error --max-time 60 "https://$hostname/api/health"
+          curl --fail --silent --show-error --max-time 60 \
+            "https://$hostname/api/catalog" -o catalog-stats.json
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            import assert from "node:assert/strict";
+            const stats=JSON.parse(readFileSync("catalog-stats.json","utf8"));
+            const expected=JSON.parse(readFileSync("data/manifest.json","utf8"));
+            assert.ok(stats.words >= expected.words && stats.connections >= expected.connections);
+          '
+          exists=$(az group exists --name "$LEGACY_GROUP" -o tsv)
+          if [ "$exists" = "false" ]; then
+            echo "Previous resource group is already absent."
+            exit 0
+          fi
+          az resource list --resource-group "$LEGACY_GROUP" -o json > previous-resources.json
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            import assert from "node:assert/strict";
+            const allowed=new Set([
+              "microsoft.web/sites", "microsoft.web/serverfarms",
+              "microsoft.dbforpostgresql/flexibleservers",
+              "microsoft.managedidentity/userassignedidentities"
+            ]);
+            const resources=JSON.parse(readFileSync("previous-resources.json","utf8"));
+            for(const resource of resources){
+              assert.ok(resource.name.startsWith(process.env.LEGACY_PREFIX), "Unexpected resource name; refusing deletion");
+              assert.ok(allowed.has(resource.type.toLowerCase()), "Unexpected resource type; refusing deletion");
+            }
+            console.log("Verified project-only resource inventory:", resources.map(r=>({name:r.name,type:r.type})));
+          '
+          az group delete --name "$LEGACY_GROUP" --yes --no-wait
+          az group wait --name "$LEGACY_GROUP" --deleted --timeout 1800 --interval 30
+          echo "Previous resources deleted."

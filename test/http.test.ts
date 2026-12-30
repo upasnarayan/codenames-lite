@@ -9,7 +9,7 @@ import { createApplication } from "../src/server/http.js";
 import { FileStore } from "../src/server/store.js";
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
-  const directory = await mkdtemp(join(tmpdir(), "codenames-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "wordconn-test-"));
   await writeFile(join(directory, "index.html"), "<!doctype html><title>Test</title>");
   const dataDirectory = join(directory, "rooms");
   let application = createApplication({ store: new FileStore(dataDirectory), staticDirectory: directory });
@@ -112,6 +112,15 @@ test("concurrent actions serialize and stale revisions are rejected", async t =>
   const latest = (await host.request(`/api/rooms/${data.room.code}`)).data.room;
   assert.equal(latest.revision, 1);
   assert.equal((await host.request(path, { revision: 1, action: { type: "category", category: "invalid" } })).status, 400);
+});
+
+test("the public catalog endpoint returns counts, not hidden board content", async t => {
+  const { client } = await fixture(t);
+  const guest = client();
+  const result = await guest.request("/api/catalog");
+  assert.equal(result.status, 200);
+  assert.ok("words" in result.data && typeof result.data.words === "number" && result.data.words >= 50_000);
+  assert.ok(!("connections" in result.data && Array.isArray(result.data.connections)));
 });
 
 test("resuming a sixth device revokes the oldest HTTP session and live socket", async t => {

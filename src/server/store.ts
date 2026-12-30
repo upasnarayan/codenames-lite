@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { Room } from "./game.js";
+import { initializeCatalog, LocalCatalog, PostgresCatalog, type Board, type BoardCatalog, type CatalogStats } from "./catalog.js";
+import type { CategoryId } from "../shared/categories.js";
 
-export interface RoomStore {
+export interface RoomStore extends BoardCatalog {
   get(code: string): Promise<Room | null>;
   insert(room: Room): Promise<boolean>;
   save(room: Room): Promise<void>;
@@ -13,7 +15,16 @@ export interface RoomStore {
 }
 
 export class FileStore implements RoomStore {
+  private catalog = new LocalCatalog();
   constructor(private directory: string) {}
+
+  board(category: CategoryId): Promise<Board> {
+    return this.catalog.board(category);
+  }
+
+  catalogStats(): Promise<CatalogStats> {
+    return this.catalog.catalogStats();
+  }
 
   private file(code: string): string {
     if (!/^[A-Z2-9]{6}$/.test(code)) throw new Error("Invalid room code for storage.");
@@ -66,7 +77,18 @@ export class FileStore implements RoomStore {
 }
 
 export class PostgresStore implements RoomStore {
-  private constructor(private pool: pg.Pool) {}
+  private catalog: PostgresCatalog;
+  private constructor(private pool: pg.Pool) {
+    this.catalog = new PostgresCatalog(pool);
+  }
+
+  board(category: CategoryId): Promise<Board> {
+    return this.catalog.board(category);
+  }
+
+  catalogStats(): Promise<CatalogStats> {
+    return this.catalog.catalogStats();
+  }
 
   static async connect(): Promise<PostgresStore> {
     const pool = new pg.Pool({
@@ -83,6 +105,7 @@ export class PostgresStore implements RoomStore {
         payload jsonb NOT NULL,
         expires_at timestamptz NOT NULL
       )`);
+      await initializeCatalog(pool);
       return new PostgresStore(pool);
     } catch (error) {
       await pool.end();

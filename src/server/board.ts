@@ -14,9 +14,16 @@ export function shuffled<T>(items: readonly T[]): T[] {
 }
 
 export function chooseBoard(category: CategoryId): { words: string[]; connections: BoardConnection[] } {
+  return assembleBoard(CONNECTIONS[category], WORD_PACKS[category]);
+}
+
+export function assembleBoard(
+  candidates: readonly ConnectionGroup[],
+  vocabulary: readonly string[]
+): { words: string[]; connections: BoardConnection[] } {
   const selected = new Set<string>();
   const groups: ConnectionGroup[] = [];
-  for (const connection of shuffled(CONNECTIONS[category])) {
+  for (const connection of shuffled(candidates)) {
     const available = connection.words.filter(word => !selected.has(word));
     if (available.length < 3) continue;
     for (const word of shuffled(available).slice(0, randomInt(3, Math.min(4, available.length) + 1))) {
@@ -25,10 +32,10 @@ export function chooseBoard(category: CategoryId): { words: string[]; connection
     groups.push(connection);
     if (groups.length === 5) break;
   }
-  if (groups.length !== 5) throw new Error(`Not enough distinct connection groups in ${category}.`);
-  const rest = shuffled(WORD_PACKS[category].filter(word => !selected.has(word)));
+  if (groups.length !== 5) throw new Error("Not enough distinct connection groups for a board.");
+  const rest = shuffled(vocabulary.filter(word => !selected.has(word)));
   for (const word of rest.slice(0, 25 - selected.size)) selected.add(word);
-  if (selected.size !== 25) throw new Error(`Not enough distinct words in ${category}.`);
+  if (selected.size !== 25) throw new Error("Not enough distinct words for a board.");
   const words = shuffled([...selected]);
   return {
     words,

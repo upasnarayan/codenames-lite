@@ -4,6 +4,8 @@
   --background: hsl(var(--hue) 10% 8%);
   --surface: hsl(var(--hue) 10% 12%);
   --raised: hsl(var(--hue) 10% 17%);
+  --panel-edge: hsl(var(--hue) 10% 45% / .22);
+  --panel-fill: linear-gradient(145deg, hsl(var(--hue) 10% 16% / .7), transparent 70%), var(--surface);
   --ink: #edf0e9;
   --muted: #a5ada9;
   --line: hsl(var(--hue) 10% 27%);
@@ -17,8 +19,8 @@
   --red-card: #8d4038;
   --blue-card: #32577d;
   --neutral-card: #4b5050;
-  --hidden-card: hsl(var(--hue) 12% 23%);
-  --hidden-card-border: hsl(var(--hue) 10% 40%);
+  --hidden-card: hsl(var(--hue) 10% 19%);
+  --hidden-card-border: hsl(var(--hue) 12% 58% / .3);
 }
 
 :root[data-theme="blue"] {

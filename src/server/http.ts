@@ -7,7 +7,7 @@ import { isCategory } from "../shared/categories.js";
 import { act, addPlayer, GameError, newPlayer, newRoom, parseAction, ROOM_LIFETIME, viewFor, type Room } from "./game.js";
 import type { RoomStore } from "./store.js";
 
-const COOKIE = "codenames_session";
+const COOKIE = "wordconn_session";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const hash = (value: string): string => createHash("sha256").update(value).digest("hex");
 const secret = (): string => randomBytes(32).toString("base64url");
@@ -176,6 +176,11 @@ export function createApplication(options: Options) {
       json(res, 200, { status: "ok" });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/catalog") {
+      rateLimit(`catalog:${req.socket.remoteAddress}`, 30);
+      json(res, 200, await store.catalogStats());
+      return;
+    }
     if (req.method === "POST") {
       checkOrigin(req);
       rateLimit(`ip:${req.socket.remoteAddress}`, 240);
@@ -242,7 +247,10 @@ export function createApplication(options: Options) {
             if (!Number.isSafeInteger(input.revision) || input.revision !== room.revision) {
               throw new GameError("The room changed. Your board is refreshing; please try again.", 409);
             }
-            act(room, player.id, parseAction(input.action));
+            const action = parseAction(input.action);
+            const board = action.type === "start" && room.hostId === player.id && room.phase === "lobby"
+              ? await store.board(room.category) : undefined;
+            act(room, player.id, action, board);
             await save(room);
             json(res, 200, { room: viewFor(room, player.id, online(code)) });
           }

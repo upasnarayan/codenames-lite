@@ -56,7 +56,7 @@ export function newPlayer(name: unknown, sessionHash: string, recoveryHash: stri
   };
 }
 
-export function newRoom(code: string, host: Player, category: CategoryId = "general"): Room {
+export function newRoom(code: string, host: Player, category: CategoryId = "everything"): Room {
   return {
     code, category, revision: 0, hostId: host.id, phase: "lobby", turn: "red",
     winner: null, winReason: null, players: [host], cards: [], connections: [], clue: null,
@@ -157,7 +157,7 @@ export function parseAction(value: unknown): Action {
   throw new GameError("Invalid game action.");
 }
 
-export function act(room: Room, playerId: string, action: Action): void {
+export function act(room: Room, playerId: string, action: Action, preparedBoard?: ReturnType<typeof chooseBoard>): void {
   const player = room.players.find(p => p.id === playerId);
   if (!player) throw new GameError("Join this room first.", 401);
   const hostOnly = (): void => {
@@ -204,7 +204,7 @@ export function act(room: Room, playerId: string, action: Action): void {
         ...Array<Identity>(7).fill("neutral"), "assassin"
       ];
       const keys = shuffled(identities);
-      const board = chooseBoard(room.category);
+      const board = preparedBoard ?? chooseBoard(room.category);
       room.connections = board.connections;
       room.cards = board.words.map((word, i) => ({
         word, identity: keys[i], revealed: false

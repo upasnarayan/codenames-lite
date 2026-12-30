@@ -3,7 +3,7 @@ import { WORDS } from "./words.js";
 
 const words = (text: string): string[] => text.trim().split(/\s+/);
 
-export const WORD_PACKS: Record<CategoryId, readonly string[]> = {
+const CATEGORY_PACKS: Record<Exclude<CategoryId, "everything">, readonly string[]> = {
   general: WORDS,
   history: words(`
     EMPIRE PHARAOH PYRAMID SENATE LEGION GLADIATOR VIKING CASTLE KNIGHT CROWN
@@ -132,4 +132,9 @@ export const WORD_PACKS: Record<CategoryId, readonly string[]> = {
     DOMAIN HOST CLOUD CLUSTER CONTAINER FIREWALL PASSWORD PASSKEY COOKIE SESSION
     ROBOT DRONE SATELLITE LASER RADAR SONAR TELESCOPE MICROSCOPE ENGINE TURBINE
   `)
+};
+
+export const WORD_PACKS: Record<CategoryId, readonly string[]> = {
+  everything: [...new Set(Object.values(CATEGORY_PACKS).flat())],
+  ...CATEGORY_PACKS
 };

@@ -2,6 +2,11 @@ name: Deploy to Azure
 
 on:
   workflow_dispatch:
+    inputs:
+      provision:
+        description: Create or update paid Azure resources
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +19,9 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
     permissions:
       contents: read
       id-token: write
@@ -35,8 +43,8 @@ jobs:
         run: |
           test -n "$AZURE_CLIENT_ID" && test -n "$AZURE_TENANT_ID" &&
             test -n "$AZURE_SUBSCRIPTION_ID" && test -n "$AZURE_WEBAPP_NAME" &&
-            test -n "$AZURE_POSTGRES_HOST" || {
-              echo "::error::Set all five repository Actions variables listed in docs/azure.md."
+            test -n "$AZURE_POSTGRES_HOST" && test -n "$RESOURCE_GROUP" || {
+              echo "::error::Set all six repository Actions variables listed in docs/azure.md."
               exit 1
             }
       - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
@@ -44,6 +52,104 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Provision WordConn resources
+        if: inputs.provision
+        env:
+          APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+          PG_HOST: ${{ vars.AZURE_POSTGRES_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f deployment-parameters.json app-parameters.json existing-app-settings.json' EXIT
+          existing=$(az webapp list --resource-group "$RESOURCE_GROUP" \
+            --query "[?name=='$APP_NAME'].name | [0]" -o tsv)
+          DATABASE_PASSWORD=""
+          if [ -n "$existing" ]; then
+            az webapp config appsettings list --resource-group "$RESOURCE_GROUP" \
+              --name "$APP_NAME" -o json > existing-app-settings.json
+            DATABASE_PASSWORD=$(jq -r '.[] | select(.name == "PGPASSWORD") | .value' existing-app-settings.json)
+          fi
+          if [ -z "$DATABASE_PASSWORD" ]; then
+            DATABASE_PASSWORD=$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))')
+          fi
+          printf '::add-mask::%s\n' "$DATABASE_PASSWORD"
+          export DATABASE_PASSWORD
+          node --input-type=module -e '
+            import {writeFileSync} from "node:fs";
+            const value = input => ({value:input});
+            writeFileSync("deployment-parameters.json", JSON.stringify({
+              "$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+              contentVersion:"1.0.0.0",
+              parameters:{
+                postgresName:value(process.env.PG_HOST.split(".")[0]),
+                databasePassword:value(process.env.DATABASE_PASSWORD)
+              }
+            }), {mode:0o600});
+          '
+          DB_SERVER="${PG_HOST%%.*}"
+          existing_region=$(az postgres flexible-server list --resource-group "$RESOURCE_GROUP" \
+            --query "[?name=='$DB_SERVER'].location | [0]" -o tsv)
+          REGION="${existing_region:-westus3}"
+          REGION=$(printf '%s' "$REGION" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
+          if ! az deployment group create --resource-group "$RESOURCE_GROUP" \
+            --name wordconn-database --template-file infra/main.bicep \
+            --parameters @deployment-parameters.json "location=$REGION" -o none \
+            2> provisioning-error.txt; then
+            cat provisioning-error.txt
+            az deployment operation group list --resource-group "$RESOURCE_GROUP" \
+              --name wordconn-database \
+              --query "[?properties.provisioningState=='Failed'].properties.statusMessage" \
+              -o json > provisioning-details.json
+            if [ "$REGION" != "westus3" ] || ! grep -Eq \
+              'SkuNotAvailable|SubscriptionIsOverQuotaForSku|LocationIsOfferRestricted|ProvisioningNotSupportedForRegion|QuotaExceeded' \
+              provisioning-error.txt provisioning-details.json; then
+              echo "::error::Provisioning failed for a reason requiring review; no automatic region change."
+              exit 1
+            fi
+            echo "West US 3 rejected database allocation. Trying Canada Central."
+            state=$(az postgres flexible-server list --resource-group "$RESOURCE_GROUP" \
+              --query "[?name=='$DB_SERVER'].state | [0]" -o tsv)
+            if [ -n "$state" ]; then
+              if [ "$state" != "Dropping" ]; then
+                az postgres flexible-server delete --resource-group "$RESOURCE_GROUP" \
+                  --name "$DB_SERVER" --yes -o none
+              fi
+              subscription=$(az account show --query id -o tsv)
+              az resource wait --deleted --ids \
+                "/subscriptions/$subscription/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.DBforPostgreSQL/flexibleServers/$DB_SERVER" \
+                --timeout 1200 --interval 20
+            fi
+            REGION=canadacentral
+            az deployment group create --resource-group "$RESOURCE_GROUP" \
+              --name wordconn-database --template-file infra/main.bicep \
+              --parameters @deployment-parameters.json "location=$REGION" -o none
+          fi
+          export REGION
+          node --input-type=module -e '
+            import {writeFileSync} from "node:fs";
+            const value = input => ({value:input});
+            writeFileSync("app-parameters.json", JSON.stringify({
+              "$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+              contentVersion:"1.0.0.0",
+              parameters:{
+                appName:value(process.env.APP_NAME),
+                postgresHost:value(process.env.PG_HOST),
+                location:value(process.env.REGION),
+                databasePassword:value(process.env.DATABASE_PASSWORD)
+              }
+            }), {mode:0o600});
+          '
+          az deployment group create --resource-group "$RESOURCE_GROUP" \
+            --name wordconn-app --template-file infra/app.bicep --parameters @app-parameters.json -o none
+          IPS=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query outboundIpAddresses -o tsv)
+          test -n "$IPS"
+          IFS=',' read -ra ADDRESSES <<< "$IPS"
+          for IP in "${ADDRESSES[@]}"; do
+            az postgres flexible-server firewall-rule create --resource-group "$RESOURCE_GROUP" \
+              --server-name "${PG_HOST%%.*}" --name "app-${IP//./-}" \
+              --start-ip-address "$IP" --end-ip-address "$IP" -o none
+          done
       - name: Configure the existing web app
         env:
           APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
@@ -52,32 +158,32 @@ jobs:
           set -euo pipefail
           for setting in PGUSER PGPASSWORD; do
             present=$(az webapp config appsettings list \
-              --resource-group rg-team-codenames --name "$APP_NAME" \
+              --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
               --query "[?name=='$setting' && value!='' && value!=null && value!='REPLACE_WITH_YOUR_DATABASE_PASSWORD'].name" -o tsv)
             if [ "$present" != "$setting" ]; then
               echo "::error::Set $setting privately in the Azure web app's Environment variables, then rerun. Do not put database credentials in GitHub variables."
               exit 1
             fi
           done
-          hostname=$(az webapp show --resource-group rg-team-codenames \
+          hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" \
             --name "$APP_NAME" --query defaultHostName -o tsv)
           test -n "$hostname"
           app_origin=$(az webapp config appsettings list \
-            --resource-group rg-team-codenames --name "$APP_NAME" \
+            --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
             --query "[?name=='APP_ORIGIN'].value | [0]" -o tsv)
           if [ -z "$app_origin" ]; then
             app_origin="https://$hostname"
           fi
-          az webapp update --resource-group rg-team-codenames \
+          az webapp update --resource-group "$RESOURCE_GROUP" \
             --name "$APP_NAME" --https-only true -o none
-          az webapp config set --resource-group rg-team-codenames \
+          az webapp config set --resource-group "$RESOURCE_GROUP" \
             --name "$APP_NAME" --always-on true --web-sockets-enabled true \
             --ftps-state Disabled --min-tls-version 1.2 --startup-file "npm start" -o none
-          az webapp config appsettings set --resource-group rg-team-codenames \
+          az webapp config appsettings set --resource-group "$RESOURCE_GROUP" \
             --name "$APP_NAME" --settings \
             NODE_ENV=production "APP_ORIGIN=$app_origin" \
             SCM_DO_BUILD_DURING_DEPLOYMENT=false \
-            "PGHOST=$PG_HOST" PGPORT=5432 PGDATABASE=codenames -o none
+            "PGHOST=$PG_HOST" PGPORT=5432 PGDATABASE=wordconn -o none
       - run: npm ci --ignore-scripts --no-fund
       - run: npm audit
       - run: npm run build
@@ -87,6 +193,7 @@ jobs:
           mkdir release
           cp package.json package-lock.json release/
           cp -R dist release/dist
+          cp -R data release/data
           npm ci --prefix release --omit=dev --ignore-scripts --no-fund
           cd release
           zip -qr ../app.zip .
@@ -98,5 +205,18 @@ jobs:
         env:
           APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
         run: |
-          hostname=$(az webapp show --resource-group rg-team-codenames --name "$APP_NAME" --query defaultHostName -o tsv)
+          hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query defaultHostName -o tsv)
           curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors "https://$hostname/api/health"
+          curl --fail --silent --show-error --max-time 60 \
+            "https://$hostname/api/catalog" -o catalog-stats.json
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            import assert from "node:assert/strict";
+            const actual = JSON.parse(readFileSync("catalog-stats.json", "utf8"));
+            const expected = JSON.parse(readFileSync("data/manifest.json", "utf8"));
+            assert.ok(actual.words >= expected.words, "Database vocabulary import is incomplete");
+            assert.ok(actual.connections >= expected.connections, "Database connection import is incomplete");
+            assert.ok(actual.playableWords >= 25 && actual.playableConnections >= 5);
+            console.log("Live PostgreSQL catalog:", JSON.stringify(actual));
+          '
+          node scripts/smoke-live.mjs "https://$hostname"

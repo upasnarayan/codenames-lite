@@ -10,7 +10,7 @@ const group = (label: string, words: string, clue = label): ConnectionGroup =>
   ({ label, clue, words: words.split(" ") });
 
 // These are possible associations, not definitive meanings or suggested clues.
-export const CONNECTIONS: Record<CategoryId, readonly ConnectionGroup[]> = {
+const CATEGORY_CONNECTIONS: Record<Exclude<CategoryId, "everything">, readonly ConnectionGroup[]> = {
   general: [
     group("space", "MOON SUN STAR PLANET GALAXY COMET ORBIT SATELLITE ROCKET ASTRONAUT"),
     group("water", "OCEAN RIVER LAKE POND STREAM WAVE TIDE REEF CORAL HARBOR"),
@@ -142,4 +142,9 @@ export const CONNECTIONS: Record<CategoryId, readonly ConnectionGroup[]> = {
     group("networking", "NETWORK INTERNET ETHERNET WIFI BLUETOOTH FIBER BROADBAND BANDWIDTH LATENCY PROTOCOL ROUTER SWITCH PORT CABLE"),
     group("hosting", "DOMAIN HOST CLOUD CLUSTER CONTAINER FIREWALL PASSWORD PASSKEY COOKIE SESSION SERVER")
   ]
+};
+
+export const CONNECTIONS: Record<CategoryId, readonly ConnectionGroup[]> = {
+  everything: Object.values(CATEGORY_CONNECTIONS).flat(),
+  ...CATEGORY_CONNECTIONS
 };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { CATEGORIES, isCategory, type CategoryId } from "../shared/categories.js";
 import type { Action, Identity, RoomView, SessionResponse, Team } from "../shared/types.js";
 import { isTheme, THEMES, type ThemeId } from "./theme.js";
@@ -52,7 +52,7 @@ export function App() {
   const [name, setName] = useState("");
   const [joinCode, setJoinCode] = useState(code);
   const [joinMode, setJoinMode] = useState(Boolean(code));
-  const [category, setCategory] = useState<CategoryId>("general");
+  const [category, setCategory] = useState<CategoryId>("everything");
   const [recoveryInput, setRecoveryInput] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const [clueWord, setClueWord] = useState("");
@@ -61,10 +61,31 @@ export function App() {
   const [hostTarget, setHostTarget] = useState("");
   const [theme, setTheme] = useState<ThemeId>("green");
   const dialog = useRef<HTMLDialogElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const element = board.current;
+    const area = element?.closest(".play-area");
+    if (!element || !area) return;
+    const fit = () => {
+      const top = element.getBoundingClientRect().top + window.scrollY;
+      element.style.setProperty("--board-height", `${Math.max(240, window.innerHeight - top - 24)}px`);
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(area);
+    const main = element.closest("main");
+    if (main) observer.observe(main);
+    window.addEventListener("resize", fit);
+    fit();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [room?.code, room?.phase]);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("codenames-lite-theme");
+      const saved = localStorage.getItem("wordconn-theme");
       if (saved !== null) {
         if (isTheme(saved)) setTheme(saved);
         else setNotice("Saved theme not recognized. Using Green.");
@@ -102,7 +123,7 @@ export function App() {
       return;
     }
     try {
-      setRecoveryCode(localStorage.getItem(`codenames-recovery:${code}`) ?? "");
+      setRecoveryCode(localStorage.getItem(`wordconn-recovery:${code}`) ?? "");
     } catch {
       setNotice("Browser storage is blocked. Copy your recovery code before leaving.");
     }
@@ -220,7 +241,7 @@ export function App() {
       if (recovery) {
         setRecoveryCode(recovery);
         try {
-          localStorage.setItem(`codenames-recovery:${result.room.code}`, recovery);
+          localStorage.setItem(`wordconn-recovery:${result.room.code}`, recovery);
         } catch {
           setNotice("Browser storage is blocked. Copy your recovery code before leaving.");
         }
@@ -295,9 +316,9 @@ export function App() {
     <header className="site-header">
       <a className="brand" href="/" onClick={event => {
         event.preventDefault(); setRoom(null); navigate("");
-      }} aria-label="Codenames Lite home">
+      }} aria-label="WordConn home">
         <span className="brand-icon" aria-hidden="true"><i /><i /><i /><i /></span>
-        <span>codenames<span className="brand-lite">lite</span></span>
+        <span>word<span className="brand-lite">conn</span></span>
       </a>
       <div className="header-actions">
         <span className="header-label">A multiplayer word game</span>
@@ -307,7 +328,7 @@ export function App() {
             if (!isTheme(value)) return;
             setTheme(value);
             try {
-              localStorage.setItem("codenames-lite-theme", value);
+              localStorage.setItem("wordconn-theme", value);
             } catch {
               setNotice("Could not save your theme. It will last until you reload.");
             }
@@ -438,7 +459,7 @@ export function App() {
                     {Array.from({ length: 10 }, (_, n) => <option key={n} value={n}>{n === 0 ? "0 (unlimited)" : n}</option>)}
                   </select></label>
                   <button className="primary" disabled={disabled}>Send clue</button>
-                </form> : <p>Waiting for the {title(room.turn).toLowerCase()} spymaster.</p>}
+                </form> : <p>Waiting for the {title(room.turn)} spymaster.</p>}
               </> : <>
                 <span className="eyebrow">{title(room.turn)}'s clue</span>
                 <div className="current-clue"><strong>{room.clue?.word}</strong><span>{room.clue?.count}</span></div>
@@ -454,7 +475,7 @@ export function App() {
               <p className="key-notice">Spymaster view: keep this screen private.</p>}
             {!you?.team && room.phase !== "finished" &&
               <p className="key-notice">You are spectating. You can choose a team in the next lobby.</p>}
-            <div className={`board ${keyVisible ? "key-visible" : ""}`}>
+            <div ref={board} className={`board ${keyVisible ? "key-visible" : ""}`}>
               {room.cards.map((card, index) => <button key={`${index}-${card.word}`}
                 className={`word-card ${card.identity ?? "hidden-card"} ${card.revealed ? "revealed" : ""} ${selected === index ? "selected" : ""}`}
                 disabled={!canGuess || disabled || card.revealed}
@@ -464,12 +485,12 @@ export function App() {
                   <span className="card-face card-front">
                     <span className="card-kind">{keyVisible && card.identity ? identityName(card.identity).toUpperCase() : ""}</span>
                     <span className="card-word">{card.word}</span>
-                    <span className="card-mark">CODENAMES</span>
+                    <span className="card-mark">{String(index + 1).padStart(2, "0")}</span>
                   </span>
                   <span className="card-face card-back">
                     <span className="card-kind">{card.identity ? identityName(card.identity).toUpperCase() : ""}</span>
                     <span className="card-word">{card.word}</span>
-                    <span className="card-mark">FOUND</span>
+                    <span className="card-mark">Revealed</span>
                   </span>
                 </span>
               </button>)}
@@ -540,7 +561,10 @@ export function App() {
         </div>
       </>}
     </main>
-    <footer className="site-footer">Codenames Lite · Unofficial. Not affiliated with Czech Games Edition.</footer>
+    <footer className="site-footer">
+      <span>WordConn · Multiplayer word game.</span>
+      <a href="/wordnet-license.txt" target="_blank" rel="noopener noreferrer">Dictionary data: WordNet 3.0 · License</a>
+    </footer>
     <dialog ref={dialog} onCancel={() => setSelected(null)} onClose={() => setSelected(null)} aria-labelledby="confirm-title">
       <h2 id="confirm-title">Reveal {selected !== null ? room?.cards[selected]?.word : ""}?</h2>
       <p>This guess cannot be undone.</p>
