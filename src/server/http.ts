@@ -227,6 +227,9 @@ export function createApplication(options: Options) {
       }
       return;
     }
+    if (req.method === "GET" && !url.pathname.startsWith("/api/") && !loginAsset) {
+      access.refresh(req, res, origin().startsWith("https:"));
+    }
     if (req.method === "GET" && url.pathname === "/api/catalog") {
       rateLimit(`catalog:${req.socket.remoteAddress}`, 30);
       json(res, 200, await store.catalogStats());

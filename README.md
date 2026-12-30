@@ -3,7 +3,8 @@ A multiplayer word-association game.
 
 The deployed website requires a shared password stored in Azure Key Vault.
 The app's managed identity resolves it; passwords are never placed in browser
-code. Signed HttpOnly access cookies last seven days. **Lock site** removes that
+code. Signed HttpOnly access cookies last one year and renew on return visits
+when less than three months remain. **Lock site** removes that
 browser's access cookie. Rotating the site password invalidates old cookies.
 Pages, room APIs, catalog counts, and WebSockets are gated; only the sign-in
 assets and the minimal process-health endpoint are public.

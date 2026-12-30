@@ -6,6 +6,37 @@ import test from "node:test";
 import { WebSocket } from "ws";
 import { createApplication } from "../src/server/http.js";
 import { FileStore } from "../src/server/store.js";
+import { WebsiteAccess } from "../src/server/access.js";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
+
+test("remembered access renews without changing the browser identity and expires after rotation", t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const socket = new Socket();
+  t.after(() => socket.destroy());
+  const request = new IncomingMessage(socket);
+  const response = new ServerResponse(request);
+  const access = new WebsiteAccess("test-only-persistent-site-password");
+  access.authorize(response, true);
+  const initialCookie = response.getHeader("set-cookie");
+  assert.equal(typeof initialCookie, "string");
+  assert.match(String(initialCookie), /; Secure$/);
+  request.headers.cookie = String(initialCookie).split(";")[0];
+  const initialExpiry = access.expiresAt(request);
+  const identity = access.identifier(request);
+  now += 300 * 24 * 60 * 60 * 1000;
+  assert.ok(access.expiresAt(request) > now);
+  const renewed = new ServerResponse(request);
+  access.refresh(request, renewed, true);
+  assert.ok(renewed.getHeader("set-cookie"));
+  request.headers.cookie = String(renewed.getHeader("set-cookie")).split(";")[0];
+  assert.equal(access.identifier(request), identity);
+  assert.ok(access.expiresAt(request) > initialExpiry);
+  assert.equal(new WebsiteAccess("test-only-rotated-site-password").expiresAt(request), 0);
+  now = access.expiresAt(request) + 1;
+  assert.equal(access.expiresAt(request), 0);
+});
 
 test("the site password gates pages, room APIs, catalog data, and WebSockets", async t => {
   const directory = await mkdtemp(join(tmpdir(), "wordconn-access-test-"));
@@ -47,7 +78,7 @@ test("the site password gates pages, room APIs, catalog data, and WebSockets", a
   assert.equal(signedIn.headers.get("location"), "/");
   const header = signedIn.headers.get("set-cookie");
   assert.ok(header);
-  assert.match(header, /HttpOnly; SameSite=Strict/);
+  assert.match(header, /HttpOnly; SameSite=Lax; Max-Age=31536000/);
   const accessCookie = header.split(";")[0];
   assert.equal((await fetch(origin + "/api/catalog", { headers: { Cookie: accessCookie } })).status, 200);
   const altered = accessCookie.slice(0, -1) + (accessCookie.endsWith("a") ? "b" : "a");

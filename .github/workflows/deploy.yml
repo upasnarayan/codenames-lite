@@ -23,6 +23,7 @@ jobs:
     env:
       RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       DEFAULT_REGION: ${{ vars.AZURE_LOCATION || 'westus3' }}
+      APP_REGION: ${{ vars.AZURE_APP_LOCATION || vars.AZURE_LOCATION || 'westus3' }}
     permissions:
       contents: read
       id-token: write
@@ -154,7 +155,7 @@ jobs:
               --name wordconn-database --template-file infra/main.bicep \
               --parameters @deployment-parameters.json "location=$REGION" -o none
           fi
-          export REGION
+          export REGION APP_REGION
           node --input-type=module -e '
             import {writeFileSync} from "node:fs";
             const value = input => ({value:input});
@@ -164,7 +165,7 @@ jobs:
               parameters:{
                 appName:value(process.env.APP_NAME),
                 postgresHost:value(process.env.PG_HOST),
-                location:value(process.env.REGION),
+                location:value(process.env.APP_REGION),
                 databasePassword:value(process.env.DATABASE_PASSWORD),
                 websitePassword:value(process.env.WEBSITE_PASSWORD),
                 deploymentPrincipalId:value(process.env.DEPLOYMENT_PRINCIPAL),

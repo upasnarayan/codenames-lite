@@ -1,10 +1,10 @@
 # Azure hosting
 
-WordConn runs on one Linux B1 App Service instance and a PostgreSQL 16 B1ms
-Flexible Server in the same region, under `rg-wordconn`. Initial provisioning
-tries **West US 3** first. If that region rejects the database allocation, it
-waits for the failed database to disappear, then uses **Canada Central** for
-both resources.
+WordConn runs on one Linux B1 App Service instance in **West US 3** and a
+PostgreSQL 16 B1ms Flexible Server in **Canada Central**, under `rg-wordconn`.
+The subscription rejected PostgreSQL in West US 3 and permits zero B1 app
+instances in Canada Central. Matching the regions therefore needs a quota or
+availability change. Cross-region requests add latency and may add transfer costs.
 
 The initial observed estimates were approximately $12/month for the app plan
 and $16/month for PostgreSQL, including 32 GiB storage. These are not price
@@ -33,6 +33,8 @@ Repository Actions variables:
 West US 3 fails, the fallback uses a fresh `-ca` server name because Azure can
 retain a failed name's original location even after its resource returns 404.
 After a fallback, keep `AZURE_POSTGRES_HOST` aligned with the resulting server.
+`AZURE_APP_LOCATION` overrides the app region separately; the current value is
+`westus3`, while `AZURE_LOCATION` is `canadacentral`.
 
 When renaming a repository, update the identity's federated subject to match the
 exact subject emitted by GitHub. Some repositories include numeric owner and

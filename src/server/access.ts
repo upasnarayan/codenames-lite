@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const COOKIE = "wordconn_access";
-const LIFETIME = 7 * 24 * 60 * 60;
+const LIFETIME = 365 * 24 * 60 * 60;
 
 export class WebsiteAccess {
   constructor(private password?: string) {
@@ -15,14 +15,18 @@ export class WebsiteAccess {
     return createHmac("sha256", this.password!).update(payload).digest("base64url");
   }
 
-  identifier(req: IncomingMessage): string {
+  private cookie(req: IncomingMessage): string {
     return req.headers.cookie?.split(";").map(value => value.trim())
       .find(value => value.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
   }
 
+  identifier(req: IncomingMessage): string {
+    return this.cookie(req).split(".")[1] ?? "";
+  }
+
   expiresAt(req: IncomingMessage): number {
     if (!this.password) return Number.MAX_SAFE_INTEGER;
-    const cookie = this.identifier(req);
+    const cookie = this.cookie(req);
     if (!cookie || cookie.length > 200) return 0;
     const [expiry, nonce, signature, extra] = cookie.split(".");
     if (extra || !/^\d{13}$/.test(expiry) || !/^[\w-]{22}$/.test(nonce ?? "") ||
@@ -39,14 +43,21 @@ export class WebsiteAccess {
     return timingSafeEqual(digest(password), digest(this.password));
   }
 
-  authorize(res: ServerResponse, secure: boolean): void {
-    const payload = `${Date.now() + LIFETIME * 1000}.${randomBytes(16).toString("base64url")}`;
+  authorize(res: ServerResponse, secure: boolean, nonce = randomBytes(16).toString("base64url")): void {
+    const payload = `${Date.now() + LIFETIME * 1000}.${nonce}`;
     res.setHeader("Set-Cookie",
-      `${COOKIE}=${payload}.${this.signature(payload)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${LIFETIME}${secure ? "; Secure" : ""}`);
+      `${COOKIE}=${payload}.${this.signature(payload)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${LIFETIME}${secure ? "; Secure" : ""}`);
+  }
+
+  refresh(req: IncomingMessage, res: ServerResponse, secure: boolean): void {
+    const expires = this.expiresAt(req);
+    if (expires > Date.now() && expires - Date.now() < LIFETIME * 1000 / 4) {
+      this.authorize(res, secure, this.identifier(req));
+    }
   }
 
   lock(res: ServerResponse, secure: boolean): void {
     res.setHeader("Set-Cookie",
-      `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? "; Secure" : ""}`);
+      `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`);
   }
 }
