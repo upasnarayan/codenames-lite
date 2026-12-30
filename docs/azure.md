@@ -191,12 +191,31 @@ printf 'AZURE_CLIENT_ID=%s\nAZURE_TENANT_ID=%s\nAZURE_SUBSCRIPTION_ID=%s\nAZURE_
 
 The four printed values are identifiers, not credentials. Add them as
 **repository variables** under **Settings > Secrets and variables > Actions >
-Variables**. No database password belongs in GitHub variables.
+Variables**. Also add **AZURE_POSTGRES_HOST**, containing the actual PostgreSQL
+hostname (for the current deployment,
+`codenames-lite-data.postgres.database.azure.com`). No database password belongs
+in GitHub variables.
+
+A user-assigned managed identity with a federated credential can be used instead
+of an Entra app registration. Use its client ID and tenant ID for the same
+variables, the same repository/branch subject, and the same resource-group role.
+That is how the current deployment identity is configured.
+
+On a replacement web app, enter `PGUSER` and `PGPASSWORD` privately under
+**Settings > Environment variables > App settings**, then apply the settings.
+The deployment workflow checks that both are present without logging their
+values. It configures HTTPS, Always On, WebSockets, startup, and the non-secret
+database settings. It preserves an existing `APP_ORIGIN`; when missing, it uses
+the app's actual HTTPS default hostname. This requires an existing Basic or
+higher Linux App Service plan, with one instance.
 
 Under **Actions > Deploy to Azure**, choose **Run workflow** on `main`.
 The workflow builds, checks, packages production dependencies, signs in with
-OIDC, deploys, and checks `/api/health`. It does not create resources or change
-database settings. Pushes run checks but do not deploy automatically.
+OIDC, configures the existing app, deploys, and checks `/api/health`. It does not
+create a hosting plan or database, grant permissions, or change database firewall
+rules. After recreating a hosting plan, recheck its outbound IPs against the
+database firewall before deploying. Pushes run checks but do not deploy
+automatically.
 
 ## 6. Check a deployed game
 

@@ -31,12 +31,53 @@ jobs:
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+          AZURE_POSTGRES_HOST: ${{ vars.AZURE_POSTGRES_HOST }}
         run: |
           test -n "$AZURE_CLIENT_ID" && test -n "$AZURE_TENANT_ID" &&
-            test -n "$AZURE_SUBSCRIPTION_ID" && test -n "$AZURE_WEBAPP_NAME" || {
-              echo "::error::Set all four repository Actions variables listed in docs/azure.md."
+            test -n "$AZURE_SUBSCRIPTION_ID" && test -n "$AZURE_WEBAPP_NAME" &&
+            test -n "$AZURE_POSTGRES_HOST" || {
+              echo "::error::Set all five repository Actions variables listed in docs/azure.md."
               exit 1
             }
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Configure the existing web app
+        env:
+          APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+          PG_HOST: ${{ vars.AZURE_POSTGRES_HOST }}
+        run: |
+          set -euo pipefail
+          for setting in PGUSER PGPASSWORD; do
+            present=$(az webapp config appsettings list \
+              --resource-group rg-team-codenames --name "$APP_NAME" \
+              --query "[?name=='$setting' && value!='' && value!=null && value!='REPLACE_WITH_YOUR_DATABASE_PASSWORD'].name" -o tsv)
+            if [ "$present" != "$setting" ]; then
+              echo "::error::Set $setting privately in the Azure web app's Environment variables, then rerun. Do not put database credentials in GitHub variables."
+              exit 1
+            fi
+          done
+          hostname=$(az webapp show --resource-group rg-team-codenames \
+            --name "$APP_NAME" --query defaultHostName -o tsv)
+          test -n "$hostname"
+          app_origin=$(az webapp config appsettings list \
+            --resource-group rg-team-codenames --name "$APP_NAME" \
+            --query "[?name=='APP_ORIGIN'].value | [0]" -o tsv)
+          if [ -z "$app_origin" ]; then
+            app_origin="https://$hostname"
+          fi
+          az webapp update --resource-group rg-team-codenames \
+            --name "$APP_NAME" --https-only true -o none
+          az webapp config set --resource-group rg-team-codenames \
+            --name "$APP_NAME" --always-on true --web-sockets-enabled true \
+            --ftps-state Disabled --min-tls-version 1.2 --startup-file "npm start" -o none
+          az webapp config appsettings set --resource-group rg-team-codenames \
+            --name "$APP_NAME" --settings \
+            NODE_ENV=production "APP_ORIGIN=$app_origin" \
+            SCM_DO_BUILD_DURING_DEPLOYMENT=false \
+            "PGHOST=$PG_HOST" PGPORT=5432 PGDATABASE=codenames -o none
       - run: npm ci --ignore-scripts --no-fund
       - run: npm audit
       - run: npm run build
@@ -49,11 +90,6 @@ jobs:
           npm ci --prefix release --omit=dev --ignore-scripts --no-fund
           cd release
           zip -qr ../app.zip .
-      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
