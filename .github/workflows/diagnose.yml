@@ -1,0 +1,56 @@
+name: Inspect Azure startup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+      PG_HOST: ${{ vars.AZURE_POSTGRES_HOST }}
+    steps:
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Inspect resource configuration without credentials
+        run: |
+          set -euo pipefail
+          az resource list --resource-group "$RESOURCE_GROUP" \
+            --query "[].{name:name,type:type,location:location}" -o table
+          az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query "{state:state,host:defaultHostName,plan:serverFarmId}" -o json
+          az webapp config show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query "{runtime:linuxFxVersion,startup:appCommandLine,alwaysOn:alwaysOn}" -o json
+          az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query "[?name=='PGHOST' || name=='PGUSER' || name=='PGDATABASE' || name=='APP_ORIGIN' || name=='WORDCONN_REQUIRE_PASSWORD'].{name:name,value:value}" -o table
+          az postgres flexible-server show --resource-group "$RESOURCE_GROUP" \
+            --name "${PG_HOST%%.*}" --query "{state:state,host:fullyQualifiedDomainName,auth:authConfig}" -o json
+          az webapp log config --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --docker-container-logging filesystem -o none
+          az webapp log download --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --log-file startup.zip
+          python3 - <<'PY'
+          import re,zipfile
+          patterns=re.compile(r'Error|error:|failed|listening|timeout|password authentication|certificate|ENOENT|npm start|node dist')
+          with zipfile.ZipFile("startup.zip") as archive:
+              for name in archive.namelist():
+                  if name.endswith((".log",".txt")):
+                      lines=archive.read(name).decode(errors="replace").splitlines()
+                      selected=[line for line in lines[-300:] if patterns.search(line)]
+                      if selected:
+                          print(name)
+                          for line in selected[-35:]:
+                              print(re.sub(r'(postgres(?:ql)?://)[^@\s]+@',r'\1[redacted]@',line))
+          PY
