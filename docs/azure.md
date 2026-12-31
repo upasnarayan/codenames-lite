@@ -82,6 +82,9 @@ browser stays unlocked for up to one year, renewing on return visits. Clearing
 cookies, changing devices, locking the site, or rotating the password requires
 sign-in again. Azure may cache Key Vault references; refresh app-setting secret
 references and restart after rotation.
+Deployment smoke checks detect this switch and sign in with the Key Vault
+secret when needed, without printing it. The deployment identity has secret
+read permission for that check.
 
 Subsequent code deployments leave **provision** disabled. They build and check
 the app, sign in through OIDC, configure the existing site, deploy its package,

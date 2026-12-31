@@ -230,6 +230,10 @@ jobs:
             --name "$APP_NAME" --query principalId -o tsv)
           az keyvault set-policy --name "${APP_NAME}-vault" --object-id "$principal" \
             --secret-permissions get -o none
+          deployment_principal=$(az identity show --resource-group "$RESOURCE_GROUP" \
+            --name "${APP_NAME}-github" --query principalId -o tsv)
+          az keyvault set-policy --name "${APP_NAME}-vault" --object-id "$deployment_principal" \
+            --secret-permissions get -o none
           owners=$(az role assignment list --scope \
             "$(az group show --name "$RESOURCE_GROUP" --query id -o tsv)" \
             --include-inherited --fill-principal-name false \
@@ -264,11 +268,28 @@ jobs:
         env:
           APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
         run: |
+          set -euo pipefail
           hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query defaultHostName -o tsv)
           curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
             --retry 12 --retry-delay 10 --retry-all-errors "https://$hostname/api/health"
+          curl --fail --silent --show-error --max-time 30 \
+            "https://$hostname/api/access/status" -o access-status.json
+          COOKIE_ARGS=()
+          required=$(jq -er '.required | tostring' access-status.json)
+          if [ "$required" = "true" ]; then
+            WORDCONN_ACCESS_PASSWORD=$(az keyvault secret show --vault-name "${APP_NAME}-vault" \
+              --name website-password --query value -o tsv)
+            printf '::add-mask::%s\n' "$WORDCONN_ACCESS_PASSWORD"
+            export WORDCONN_ACCESS_PASSWORD
+            umask 077
+            trap 'rm -f access-cookies.txt' EXIT
+            curl --fail --silent --show-error --max-time 30 \
+              -H "Origin: https://$hostname" --data-urlencode "password=$WORDCONN_ACCESS_PASSWORD" \
+              --cookie-jar access-cookies.txt "https://$hostname/access" -o /dev/null
+            COOKIE_ARGS=(--cookie access-cookies.txt)
+          fi
           curl --fail --silent --show-error --max-time 60 \
-            "https://$hostname/api/catalog" -o catalog-stats.json
+            "${COOKIE_ARGS[@]}" "https://$hostname/api/catalog" -o catalog-stats.json
           node --input-type=module -e '
             import {readFileSync} from "node:fs";
             import assert from "node:assert/strict";
