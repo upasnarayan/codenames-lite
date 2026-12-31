@@ -34,6 +34,7 @@ def build(archive, seed_file, destination):
     blocked = set(denylist)
     capitalized_people = set()
     sense_rank = {}
+    word_lexes = set()
     for row in source.read("wordnet/index.noun").decode().splitlines():
         if row[0].isspace():
             continue
@@ -62,6 +63,7 @@ def build(archive, seed_file, destination):
             lex_name = lexnames[int(lex)]
             senses[key] = {"words": words, "lex": lex_name, "parents": parents, "pos": key[0],
                           "lemmas": {lemma.lower() for lemma in lemmas}}
+            word_lexes.update((word, lex_name) for word in words)
             if sensitive.search(gloss):
                 blocked.update(words)
             if lex_name == "noun.person":
@@ -129,7 +131,11 @@ def build(archive, seed_file, destination):
         return found or {"general"}
 
     # Familiarity uses tagged noun, verb, and adjective frequency; adverbs and
-    # irregular inflections (children, feet, ...) are stored but not enabled.
+    # irregular inflections (children, feet, ...) are stored but not enabled. A word
+    # with a single WordNet sense needs more tagged use (4) than a polysemous word (2),
+    # which removes rare technical terms (HANDSPIKE, GLOMERULAR, FLUORESCEIN). Single-sense
+    # substance, body-part, and pertainym words (THYROGLOBULIN, PLEURAL) are also skipped;
+    # curated seed groups can still enable such a word.
     usage = collections.Counter()
     noun_usage = collections.Counter()
     for row in source.read("wordnet/cntlist.rev").decode().splitlines():
@@ -143,13 +149,34 @@ def build(archive, seed_file, destination):
     for exception in ("noun.exc", "verb.exc", "adj.exc"):
         for row in source.read("wordnet/" + exception).decode().splitlines():
             inflections.add(row.split()[0].upper())
+    sense_count = collections.Counter()
+    for part in ("noun", "verb", "adj"):
+        for row in source.read("wordnet/index." + part).decode().splitlines():
+            if not row[0].isspace():
+                fields = row.split()
+                sense_count[fields[0].upper()] += int(fields[2])
     content_words = {word for sense in senses.values() if sense["pos"] != "r" for word in sense["words"]}
     noun_primary = {}
     for (key, word), rank in sense_rank.items():
         noun_primary.setdefault(word, {})[key] = rank
 
+    # Chemical elements are familiar even though their words are single-sense substances.
+    element_words = set()
+    pending = ["n14622893"]
+    while pending:
+        current = pending.pop()
+        element_words.update(word for word in senses[current]["words"] if sense_rank.get((current, word)) == 1)
+        pending.extend(child for child in children[current] if senses[child]["pos"] == "n")
+    technical = collections.defaultdict(set)
+    for word, lex_name in word_lexes:
+        technical[word].add(lex_name)
+
     def playable_word(word):
-        return (word in content_words and usage[word] >= 2 and word not in blocked and len(word) <= 14 and
+        familiar_element = word in element_words and usage[word] >= 2
+        if sense_count[word] == 1 and technical[word] <= {"noun.substance", "noun.body", "adj.pert"} and not familiar_element:
+            return False
+        return (word in content_words and usage[word] >= (2 if sense_count[word] > 1 or familiar_element else 4) and
+                word not in blocked and len(word) <= 14 and
                 word not in capitalized_people and word not in inflections)
 
     vocabulary = {}
@@ -216,6 +243,19 @@ def build(archive, seed_file, destination):
                "HOUSING", "HORMONE", "PROTEIN", "TISSUE", "BONE", "TERRITORY", "PROVINCE", "ARMS", "SURFACE", "TUBE", "OFFICIAL",
                "CRIMINAL", "THIEF", "FLUID", "DWELLING", "DISTRICT", "IMPLEMENT", "MOLECULE", "EMPLOYEE", "PROFESSIONAL", "CREATION", "EQUIPMENT", "FACILITY", "COVERING", "SUPPORT", "PRODUCT", "OBJECTIVE", "ORGANISM"}
 
+    # Reviewed generated-group controls. Dropped clues are groups whose members were
+    # mostly obscure or off-sense; excluded members are in a kept group but did not fit
+    # the clue as a familiar example. Both are model review, not human review.
+    dropped_clues = {"Machine", "Road", "Decoration", "Gun", "Parent", "Educator", "Scholar", "Defender", "Muscle",
+                     "Garment", "Furniture", "Building", "Art", "Cloth", "Barrier"}
+    excluded_members = {
+        "Insect": {"ANDRENA", "DRONE"}, "Mammal": {"LIVESTOCK"}, "Room": {"CAB", "LOCKER", "STALL", "BAR"},
+        "Organ": {"MUSCLE", "NUCLEUS", "WING"}, "Athlete": {"SOUTHPAW", "LIFTER"}, "Artist": {"MASTER"},
+        "Officer": {"AIDE"}, "Clergyman": {"SHEPHERD"}, "Clothing": {"MASK", "CLOTHES", "GARMENT", "COSTUME"},
+        "Vehicle": {"MISSILE", "TANK", "SULKY"}, "Scientist": {"EXPERIMENTER", "INVESTIGATOR"}, "Weapon": {"BULLET", "ICBM"}, "Metal": {"CHROME", "CALCIUM", "POTASSIUM"},
+        "City": {"VIENTIANE", "NEWPORT"}, "Port": {"HARBOR", "NEWPORT"}, "Author": {"JOURNALIST"}
+    }
+
     def descendants(key, levels):
         found = []
         frontier = [key]
@@ -236,12 +276,14 @@ def build(archive, seed_file, destination):
         if len(below) > 1500:
             continue
         clue = max(clues, key=lambda word: (usage[word], -len(word), word))
+        if clue.title() in dropped_clues:
+            continue
         related = {
             word for child in below for word in senses[child]["words"]
             if word != clue and word not in blocked and sense_rank.get((child, word)) == 1
             and noun_usage[word] * 2 >= usage[word]
         }
-        related -= set(sense["words"])
+        related -= set(sense["words"]) | excluded_members.get(clue.title(), set())
         ranked = sorted((word for word in related if playable_word(word) and usage[word] >= 3), key=lambda word: (-usage[word], word))
         if len(ranked) < 5:
             continue

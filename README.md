@@ -83,25 +83,27 @@ largest category dominate. Decades & Eras includes era-related vocabulary as wel
 as the original 1980s-2000s seed; it does not offer a separate decade filter.
 
 The content catalog stores **77,197 distinct terms** (raw WordNet lemmas plus the
-app's original vocabulary), **228 connection groups**, and **1,926 word-connection
+app's original vocabulary), **213 connection groups**, and **1,735 word-connection
 links**. Cross-category duplicates are counted once. The original lists in
 `src/server/words.ts`, `categories.ts`, and `connections.ts` are seed material.
 
-**10,280 terms and all 228 stored groups are enabled for play.** The other terms
+**8,947 terms and all 213 stored groups are enabled for play.** The other terms
 are raw dictionary entries stored for review and never served. A dictionary term
 is enabled only if it is a noun, verb, or adjective with at least two tagged
-occurrences in WordNet's reference corpus (adverbs and irregular inflections are
-excluded), is at most 14 letters, is not a capitalized person name, and is not in
+occurrences in WordNet's reference corpus (four if it has a single sense, and
+single-sense substance, body-part, and pertainym words are skipped unless they are
+chemical elements; adverbs and irregular inflections are excluded), is at most 14 letters, is not a capitalized person name, and is not in
 the explicit reviewed denylist (`scripts/catalog-denylist.txt`) or flagged by a
 broadened sensitive-gloss filter. The denylist also applies to seed words.
 The corpus is historical, so frequency is only a familiarity heuristic.
 
-Curated groups (about 15 to 17 per category) are **model-edited**, not
+Curated groups (about 14 to 24 per category) are **model-edited**, not
 human-reviewed. They intentionally overlap (for example KNIGHT in History and
-Games) and are not a guarantee of a safe or unambiguous clue plan. About 60 more
+Games) and are not a guarantee of a safe or unambiguous clue plan. About 15 more
 groups are generated from WordNet kinds-of relations: up to three levels beneath
 one concrete noun, a familiar clue whose primary meaning is that concept, and
-members whose primary noun meaning is that concept. These are labelled
+members whose primary noun meaning is that concept, minus a reviewed list of
+weak groups and off-sense members in the build script. These are labelled
 `dictionary`. Category roots are specific WordNet synsets (not word matches), so
 unrelated senses such as the rotation sense of *revolution* are not tagged
 History. The filters are deterministic but not exhaustive; none of this proves

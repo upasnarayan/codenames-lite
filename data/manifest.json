@@ -1,5 +1,5 @@
 {
-  "version": "ea9d1b24646d5beb751b0afc08a941571bc1315af57516e8229a92db7cb2f9b4",
+  "version": "ff515d53fd1242d1bf5fef6aec7ce13196e953af4bc8c56fc39a4b2601df3486",
   "source": {
     "id": "wordnet-3.0",
     "url": "https://wordnet.princeton.edu/",
@@ -8,8 +8,8 @@
     "license": "WordNet-3.0"
   },
   "words": 77197,
-  "playableWords": 10280,
-  "connections": 228,
-  "playableConnections": 228,
-  "wordConnectionLinks": 1926
+  "playableWords": 8947,
+  "connections": 213,
+  "playableConnections": 213,
+  "wordConnectionLinks": 1735
 }

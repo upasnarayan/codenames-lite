@@ -23,9 +23,14 @@ export function assembleBoard(
 ): { words: string[]; connections: BoardConnection[] } {
   const selected = new Set<string>();
   const groups: ConnectionGroup[] = [];
+  const clues = new Set<string>();
   for (const connection of shuffled(candidates)) {
-    const available = connection.words.filter(word => !selected.has(word));
+    // A clue must be unique on the board and must never be a word on it.
+    const clue = connection.clue.toUpperCase();
+    if (clues.has(clue) || selected.has(clue)) continue;
+    const available = connection.words.filter(word => !selected.has(word) && !clues.has(word) && word !== clue);
     if (available.length < 3) continue;
+    clues.add(clue);
     for (const word of shuffled(available).slice(0, randomInt(3, Math.min(4, available.length) + 1))) {
       selected.add(word);
     }
@@ -33,7 +38,7 @@ export function assembleBoard(
     if (groups.length === 5) break;
   }
   if (groups.length !== 5) throw new Error("Not enough distinct connection groups for a board.");
-  const rest = shuffled(vocabulary.filter(word => !selected.has(word)));
+  const rest = shuffled(vocabulary.filter(word => !selected.has(word) && !clues.has(word)));
   for (const word of rest.slice(0, 25 - selected.size)) selected.add(word);
   if (selected.size !== 25) throw new Error("Not enough distinct words for a board.");
   const words = shuffled([...selected]);

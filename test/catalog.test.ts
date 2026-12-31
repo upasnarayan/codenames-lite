@@ -66,7 +66,7 @@ test("reviewed denylist keeps outdated, atrocity, and self-harm terms out of pla
 test("generated groups avoid the polysemous associations that were reviewed as weak", async () => {
   const { data } = await readCatalog();
   const generated = data.connections.filter(item => item.source === "wordnet-3.0");
-  assert.ok(generated.length >= 15);
+  assert.ok(generated.length >= 10);
   const weak: Record<string, string[]> = {
     Hurt: ["KNIFE", "WRENCH", "ERUPT"], Subject: ["RUN", "PUT", "AIR"],
     Ngo: ["COMMITTEE", "CORE", "MISSION"], Stand: ["ANGLE", "SLANT", "LANDSCAPE"]
@@ -84,9 +84,20 @@ test("generated groups avoid the polysemous associations that were reviewed as w
     assert.ok(group, clue);
     for (const member of members) assert.ok(group.words.includes(member), `${clue}:${member}`);
   };
-  has("Bird", "HAWK", "OWL", "PIGEON");
-  has("Furniture", "SOFA", "DESK", "CHAIR");
+  has("Clothing", "HAT", "SHIRT", "COAT");
   has("Metal", "COPPER", "IRON", "ZINC");
+  has("City", "BOSTON", "MOSCOW");
+  // Reviewed exclusions: off-sense or unfamiliar members and groups dropped as weak.
+  for (const dropped of ["Machine", "Road", "Decoration", "Parent", "Defender", "Muscle", "Building", "Barrier"]) {
+    assert.ok(!byClue.has(dropped), dropped);
+  }
+  const absent: Record<string, string[]> = {
+    Room: ["CAB", "BAR", "LOCKER", "STALL"], Organ: ["MUSCLE", "WING", "NUCLEUS"], Weapon: ["BULLET", "ICBM"],
+    Clothing: ["MASK", "COSTUME", "CLOTHES"], Vehicle: ["TANK", "MISSILE"], Metal: ["CHROME"]
+  };
+  for (const [clue, members] of Object.entries(absent)) {
+    for (const member of members) assert.ok(!byClue.get(clue)?.words.includes(member), `${clue}:${member}`);
+  }
 });
 
 test("category roots use specific senses instead of lemma matches", async () => {
@@ -137,5 +148,42 @@ test("every category repeatedly produces viable independent boards from reviewed
       }
     }
     assert.ok(labels.size >= 5, category.name);
+  }
+});
+
+test("enabled groups satisfy reproducible quality invariants", async () => {
+  const { data } = await readCatalog();
+  const words = new Map(data.words.map(word => [word.word, word]));
+  const enabled = data.connections.filter(item => item.eligible);
+  const perCategoryClues = new Set<string>();
+  for (const group of enabled) {
+    const key = `${group.category}:${group.clue.toLowerCase()}`;
+    assert.ok(!perCategoryClues.has(key), `repeated clue ${key}`);
+    perCategoryClues.add(key);
+    assert.ok(!group.words.includes(group.clue.toUpperCase()), `${group.id} lists its own clue`);
+    assert.ok(group.words.length >= (group.source === "app-seed" ? 6 : 5), group.id);
+    assert.ok(group.words.every(word => words.get(word)?.eligible), group.id);
+  }
+});
+
+test("playable filler is limited to familiar words, not single-sense technical terms", async () => {
+  const { data } = await readCatalog();
+  const words = new Map(data.words.map(word => [word.word, word]));
+  for (const rare of ["HANDSPIKE", "GLOMERULAR", "FLUORESCEIN", "THYROGLOBULIN", "CONCRETISTIC", "EPIPHYSEAL"]) {
+    assert.ok(words.has(rare), `${rare} stays stored`);
+    assert.notEqual(words.get(rare)?.eligible, true, rare);
+  }
+  for (const familiar of ["ALUMINUM", "ARGON", "JOURNEY", "KITCHEN"]) assert.equal(words.get(familiar)?.eligible, true, familiar);
+});
+
+test("sampled boards never repeat a clue or show a clue as a word", async () => {
+  const catalog = new LocalCatalog();
+  for (const category of CATEGORIES) {
+    for (let run = 0; run < 40; run++) {
+      const board = await catalog.board(category.id);
+      const clues = board.connections.map(connection => connection.clue.toUpperCase());
+      assert.equal(new Set(clues).size, 5, `${category.id} repeated a clue`);
+      assert.ok(clues.every(clue => !board.words.includes(clue)), `${category.id} shows a clue as a word`);
+    }
   }
 });

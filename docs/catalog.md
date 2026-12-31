@@ -44,7 +44,9 @@ source and license changes before updating that pin. Gzip output is deterministi
 Rules (all deterministic, in `scripts/build-catalog.py`):
 
 - **Raw vs enabled.** Every 3-18 letter WordNet lemma is stored. A word is enabled
-  only if it has at least two tagged noun/verb/adjective occurrences, is at most
+  only if it has at least two tagged noun/verb/adjective occurrences (four for a
+  single-sense word; single-sense substance, body-part, and pertainym words are
+  skipped unless they are chemical elements), is at most
   14 letters, is not an irregular inflection or capitalized person name, is not in
   `scripts/catalog-denylist.txt`, and has no sense flagged by the sensitive-gloss
   patterns. Seed words skip the gloss patterns but not the denylist.
@@ -54,10 +56,13 @@ Rules (all deterministic, in `scripts/build-catalog.py`):
 - **Generated groups.** Kinds-of relations up to three levels beneath a concrete
   noun, a familiar one-word clue (primary sense, mostly-noun usage), at least five
   enabled members whose primary noun sense is the relation, and at most 40
-  members kept by usage. Overly broad or abstract parents are skipped.
+  members kept by usage. Overly broad or abstract parents are skipped, and
+  `dropped_clues` / `excluded_members` in the build script record reviewed removals.
 - **Curated groups.** `src/server/connections.ts`. IDs are `seed:category:label`.
   Review status is `model-edited`, never `reviewed`; only an SQL decision makes
-  an entry `reviewed` or `blocked`. A curated group needs six allowed words.
+  an entry `reviewed` or `blocked`. A curated group needs six allowed words, and
+  its clue must not be one of its own members.
+- **Boards.** A board never repeats a clue and never shows a clue as a word.
 
 Category assignments, eligibility, and groups remain heuristics. Do not enable
 dictionary entries merely to reach a larger playable count.
@@ -132,6 +137,17 @@ error, not an unannounced fallback to another category.
 
 Current snapshots use only the words and groups chosen for that game. The
 post-game review cannot infer every real-world association or guarantee a win.
+
+## Quality audit
+
+`python3 scripts/audit-catalog.py [--sample N --seed N]` prints reproducible metrics
+for the packaged artifact and exits non-zero on violations: a clue that is its own
+member, a clue repeated within a category, duplicate or unplayable members, and
+undersized groups. `--sample` prints playable words outside every group for manual
+review. Semantic quality is subjective and has no global optimum, so these checks
+bound known defects; they do not prove suitability. Review passes continue only
+while a full enabled-group read, a filler sample, and sampled boards still produce
+significant actionable findings; stop after two consecutive passes without any.
 
 ## Checks
 
