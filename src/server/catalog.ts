@@ -44,6 +44,7 @@ export type Board = ReturnType<typeof assembleBoard>;
 export interface BoardCatalog {
   board(category: CategoryId): Promise<Board>;
   catalogStats(): Promise<CatalogStats>;
+  catalogVersion(): Promise<string>;
 }
 
 let loaded: Promise<{ data: CatalogData; version: string }> | undefined;
@@ -102,6 +103,10 @@ export function readCatalog() {
 }
 
 export class LocalCatalog implements BoardCatalog {
+  async catalogVersion(): Promise<string> {
+    return (await readCatalog()).version;
+  }
+
   async catalogStats(): Promise<CatalogStats> {
     return (await readCatalog()).data.stats;
   }
@@ -125,6 +130,14 @@ export class LocalCatalog implements BoardCatalog {
 
 export class PostgresCatalog implements BoardCatalog {
   constructor(private pool: pg.Pool) {}
+
+  async catalogVersion(): Promise<string> {
+    const result = await this.pool.query<{ version: string }>(
+      "SELECT version FROM catalog_imports ORDER BY imported_at DESC LIMIT 1"
+    );
+    if (!result.rows[0]) throw new Error("No catalog import is recorded.");
+    return result.rows[0].version;
+  }
 
   async catalogStats(): Promise<CatalogStats> {
     const result = await this.pool.query<CatalogStats>(`

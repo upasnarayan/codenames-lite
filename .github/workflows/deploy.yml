@@ -297,6 +297,7 @@ jobs:
             import assert from "node:assert/strict";
             const actual = JSON.parse(readFileSync("catalog-stats.json", "utf8"));
             const expected = JSON.parse(readFileSync("data/manifest.json", "utf8"));
+            assert.equal(actual.version, expected.version, "Waiting for the revised SQL catalog import");
             assert.ok(actual.words >= expected.words, "Database vocabulary import is incomplete");
             assert.ok(actual.connections >= expected.connections, "Database connection import is incomplete");
             assert.ok(actual.playableWords >= 25 && actual.playableConnections >= 5);

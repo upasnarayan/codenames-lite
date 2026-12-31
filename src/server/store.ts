@@ -26,6 +26,10 @@ export class FileStore implements RoomStore {
     return this.catalog.catalogStats();
   }
 
+  catalogVersion(): Promise<string> {
+    return this.catalog.catalogVersion();
+  }
+
   private file(code: string): string {
     if (!/^[A-Z2-9]{6}$/.test(code)) throw new Error("Invalid room code for storage.");
     return join(this.directory, `${code}.json`);
@@ -88,6 +92,10 @@ export class PostgresStore implements RoomStore {
 
   catalogStats(): Promise<CatalogStats> {
     return this.catalog.catalogStats();
+  }
+
+  catalogVersion(): Promise<string> {
+    return this.catalog.catalogVersion();
   }
 
   static async connect(): Promise<PostgresStore> {

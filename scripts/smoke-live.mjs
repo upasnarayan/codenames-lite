@@ -70,6 +70,7 @@ if (process.env.WORDCONN_ACCESS_PASSWORD) {
 for (const client of players) await client.signIn();
 const stats = await players[0].request("/api/catalog");
 const expected = JSON.parse(readFileSync("data/manifest.json", "utf8"));
+assert.equal(stats.version, expected.version, "Live SQL catalog version differs from this release");
 assert.ok(stats.words >= expected.words && stats.connections >= expected.connections);
 let room = await players[0].request("/api/rooms", { name: "Deploy check 1", category: "everything" });
 const path = `/api/rooms/${room.code}`;

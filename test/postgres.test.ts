@@ -19,6 +19,7 @@ test("PostgreSQL persists, isolates, and prunes rooms over verified TLS", {
     const stats = await store.catalogStats();
     assert.ok(stats.words >= 50_000);
     assert.deepEqual(stats, (await readCatalog()).data.stats);
+    assert.equal(await store.catalogVersion(), (await readCatalog()).version);
     for (const category of CATEGORIES) {
       const board = await store.board(category.id);
       assert.equal(new Set(board.words).size, 25, category.name);

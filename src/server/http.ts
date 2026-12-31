@@ -236,7 +236,7 @@ export function createApplication(options: Options) {
     }
     if (req.method === "GET" && url.pathname === "/api/catalog") {
       rateLimit(`catalog:${req.socket.remoteAddress}`, 30);
-      json(res, 200, await store.catalogStats());
+      json(res, 200, { ...await store.catalogStats(), version: await store.catalogVersion() });
       return;
     }
     if (req.method === "POST") {
