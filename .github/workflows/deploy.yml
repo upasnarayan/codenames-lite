@@ -288,9 +288,11 @@ jobs:
               --cookie-jar access-cookies.txt "https://$hostname/access" -o /dev/null
             COOKIE_ARGS=(--cookie access-cookies.txt)
           fi
-          curl --fail --silent --show-error --max-time 60 \
-            "${COOKIE_ARGS[@]}" "https://$hostname/api/catalog" -o catalog-stats.json
-          node --input-type=module -e '
+          catalog_ready=false
+          for attempt in $(seq 1 24); do
+            if curl --fail --silent --show-error --max-time 30 \
+              "${COOKIE_ARGS[@]}" "https://$hostname/api/catalog" -o catalog-stats.json &&
+              node --input-type=module -e '
             import {readFileSync} from "node:fs";
             import assert from "node:assert/strict";
             const actual = JSON.parse(readFileSync("catalog-stats.json", "utf8"));
@@ -299,5 +301,15 @@ jobs:
             assert.ok(actual.connections >= expected.connections, "Database connection import is incomplete");
             assert.ok(actual.playableWords >= 25 && actual.playableConnections >= 5);
             console.log("Live PostgreSQL catalog:", JSON.stringify(actual));
-          '
+          '; then
+              catalog_ready=true
+              break
+            fi
+            echo "Waiting for the new app instance and catalog import ($attempt/24)."
+            sleep 10
+          done
+          if [ "$catalog_ready" != true ]; then
+            echo "::error::The deployed catalog did not become ready."
+            exit 1
+          fi
           node scripts/smoke-live.mjs "https://$hostname"
