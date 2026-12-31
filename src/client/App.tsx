@@ -61,8 +61,14 @@ export function App() {
   const [selected, setSelected] = useState<number | null>(null);
   const [hostTarget, setHostTarget] = useState("");
   const [theme, setTheme] = useState<ThemeId>("green");
+  const [passwordRequired, setPasswordRequired] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const board = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    void api<{ required: boolean }>("/api/access/status").then(status => setPasswordRequired(status.required))
+      .catch(err => setError(errorText(err)));
+  }, []);
 
   useLayoutEffect(() => {
     const element = board.current;
@@ -322,6 +328,9 @@ export function App() {
         <span>word<span className="brand-lite">conn</span></span>
       </a>
       <div className="header-actions">
+        {passwordRequired && <button className="text-button" onClick={() => {
+          void api("/api/access/logout", {}).then(() => window.location.assign("/")).catch(err => setError(errorText(err)));
+        }}>Lock site</button>}
         <span className="header-label">A multiplayer word game</span>
         <label className="theme-picker" htmlFor="color-theme">Theme
           <select id="color-theme" value={theme} onChange={event => {

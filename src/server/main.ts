@@ -10,11 +10,18 @@ if (new URL(publicOrigin).origin !== publicOrigin) throw new Error("APP_ORIGIN m
 if (process.env.NODE_ENV === "production" && (!process.env.PGHOST || !publicOrigin.startsWith("https://"))) {
   throw new Error("Production requires PostgreSQL (PGHOST) and an HTTPS APP_ORIGIN.");
 }
+const passwordRequired = process.env.WORDCONN_REQUIRE_PASSWORD === "true";
+if (passwordRequired && !process.env.WORDCONN_ACCESS_PASSWORD) {
+  throw new Error("WORDCONN_ACCESS_PASSWORD is required when website password protection is enabled.");
+}
 const store = process.env.PGHOST
   ? await PostgresStore.connect()
   : new FileStore(resolve(process.env.DATA_DIRECTORY ?? ".data"));
 await store.prune();
-const application = createApplication({ store, publicOrigin });
+const application = createApplication({
+  store, publicOrigin,
+  accessPassword: passwordRequired ? process.env.WORDCONN_ACCESS_PASSWORD : undefined
+});
 application.server.listen(port, "0.0.0.0", () => {
   console.log(`WordConn listening at ${publicOrigin}; storage: ${process.env.PGHOST ? "PostgreSQL" : "local files"}`);
 });

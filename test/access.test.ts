@@ -57,6 +57,7 @@ test("the site password gates pages, room APIs, catalog data, and WebSockets", a
   assert.match(await page.text(), /Enter the site password/);
   assert.equal(page.headers.get("x-robots-tag"), "noindex, nofollow");
   assert.equal((await fetch(origin + "/api/health")).status, 200);
+  assert.deepEqual(await (await fetch(origin + "/api/access/status")).json(), { required: true, authorized: false });
   assert.equal((await fetch(origin + "/api/catalog")).status, 401);
   assert.equal((await fetch(origin + "/assets/missing.js")).headers.get("content-type"), "text/html; charset=utf-8");
   const unauthenticated = await fetch(origin + "/api/rooms", {

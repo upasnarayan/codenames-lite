@@ -4,6 +4,9 @@ A multiplayer word-association game.
 The website is open to visitors, with no site-wide password. Share room links
 with intended players. Search indexing is discouraged with `noindex, nofollow`,
 but that is not access control.
+Password protection is implemented but disabled. See
+[Azure hosting](docs/azure.md#enable-the-prepared-website-password-later) for the
+Key Vault reference and `WORDCONN_REQUIRE_PASSWORD` switch to enable it later.
 
 Dark green is the default theme. The header's **Theme** selector also offers
 Blue, Purple, Rose, Amber, and Teal. The choice is saved on that browser. Each

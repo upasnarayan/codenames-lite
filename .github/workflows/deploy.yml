@@ -198,8 +198,51 @@ jobs:
             NODE_ENV=production "APP_ORIGIN=$app_origin" \
             SCM_DO_BUILD_DURING_DEPLOYMENT=false \
             "PGHOST=$PG_HOST" PGPORT=5432 PGDATABASE=wordconn -o none
-          az webapp config appsettings delete --resource-group "$RESOURCE_GROUP" \
-            --name "$APP_NAME" --setting-names WORDCONN_ACCESS_PASSWORD -o none
+          required=$(az webapp config appsettings list --resource-group "$RESOURCE_GROUP" \
+            --name "$APP_NAME" --query "[?name=='WORDCONN_REQUIRE_PASSWORD'].value | [0]" -o tsv)
+          if [ -z "$required" ]; then
+            az webapp config appsettings set --resource-group "$RESOURCE_GROUP" \
+              --name "$APP_NAME" --settings WORDCONN_REQUIRE_PASSWORD=false -o none
+          fi
+          IPS=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query outboundIpAddresses -o tsv)
+          test -n "$IPS"
+          EXISTING_IPS=$(az postgres flexible-server firewall-rule list \
+            --resource-group "$RESOURCE_GROUP" --server-name "${PG_HOST%%.*}" \
+            --query '[?startIpAddress==endIpAddress].startIpAddress' -o tsv)
+          IFS=',' read -ra ADDRESSES <<< "$IPS"
+          for IP in "${ADDRESSES[@]}"; do
+            if ! printf '%s\n' "$EXISTING_IPS" | grep -Fxq "$IP"; then
+              az postgres flexible-server firewall-rule create --resource-group "$RESOURCE_GROUP" \
+                --server-name "${PG_HOST%%.*}" --name "app-${IP//./-}" \
+                --start-ip-address "$IP" --end-ip-address "$IP" -o none
+            fi
+          done
+          vault_exists=$(az keyvault list --resource-group "$RESOURCE_GROUP" \
+            --query "[?name=='${APP_NAME}-vault'].name | [0]" -o tsv)
+          if [ -z "$vault_exists" ]; then
+            location=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query location -o tsv)
+            az keyvault create --resource-group "$RESOURCE_GROUP" --name "${APP_NAME}-vault" \
+              --location "$location" --sku standard --retention-days 7 \
+              --enable-rbac-authorization false -o none
+          fi
+          principal=$(az webapp identity assign --resource-group "$RESOURCE_GROUP" \
+            --name "$APP_NAME" --query principalId -o tsv)
+          az keyvault set-policy --name "${APP_NAME}-vault" --object-id "$principal" \
+            --secret-permissions get -o none
+          owners=$(az role assignment list --scope \
+            "$(az group show --name "$RESOURCE_GROUP" --query id -o tsv)" \
+            --include-inherited --fill-principal-name false \
+            --query "[?principalType=='User' && roleDefinitionName=='Owner'].principalId" -o tsv)
+          while IFS= read -r owner; do
+            if [ -n "$owner" ]; then
+              az keyvault set-policy --name "${APP_NAME}-vault" --object-id "$owner" \
+                --secret-permissions get list set -o none
+            fi
+          done <<< "$owners"
+          az webapp config appsettings set --resource-group "$RESOURCE_GROUP" \
+            --name "$APP_NAME" --settings \
+            "WORDCONN_ACCESS_PASSWORD=@Microsoft.KeyVault(SecretUri=https://${APP_NAME}-vault.vault.azure.net/secrets/website-password/)" -o none
       - run: npm ci --ignore-scripts --no-fund
       - run: npm audit
       - run: npm run build
@@ -222,7 +265,8 @@ jobs:
           APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
         run: |
           hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query defaultHostName -o tsv)
-          curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors "https://$hostname/api/health"
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            --retry 12 --retry-delay 10 --retry-all-errors "https://$hostname/api/health"
           curl --fail --silent --show-error --max-time 60 \
             "https://$hostname/api/catalog" -o catalog-stats.json
           node --input-type=module -e '

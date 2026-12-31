@@ -186,6 +186,10 @@ export function createApplication(options: Options) {
       json(res, 200, { status: "ok" });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/access/status") {
+      json(res, 200, { required: Boolean(options.accessPassword), authorized: Boolean(access.expiresAt(req)) });
+      return;
+    }
     if (req.method === "POST") {
       checkOrigin(req);
       rateLimit(`ip:${req.socket.remoteAddress}`, 240);

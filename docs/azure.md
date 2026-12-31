@@ -52,9 +52,36 @@ Azure app settings. On a retry it reuses the existing database password. It rest
 database firewall rules to the app's current outbound IP addresses. It does not
 enable access from the entire internet or all Azure services.
 
-Website password protection is deferred. Deployments remove the obsolete
-site-password setting; visitors can access the game without signing in.
+Website password protection is deferred. Deployments default its switch to off;
+visitors can access the game without signing in.
 Never use the database administrator password as a shared website password.
+
+## Enable the prepared website password later
+
+The Key Vault `wordconn-vault` is retained. It has small usage-based operation
+charges. Keeping it does not enable website protection.
+
+Deployment keeps the vault, app identity permission, and Key Vault reference
+configured even while protection is off. No website password is generated or
+required in open-access mode.
+
+1. In **Key Vault > Secrets**, create or update `website-password` with a
+   separate strong shared password (at least 16 characters).
+2. Ensure **App Service > Identity > System assigned** is On, and its identity
+   has **Get** secret permission in the vault's access policies.
+3. In **App Service > Environment variables**, confirm
+   `WORDCONN_ACCESS_PASSWORD` with value
+   `@Microsoft.KeyVault(SecretUri=https://wordconn-vault.vault.azure.net/secrets/website-password/)`.
+4. Set `WORDCONN_REQUIRE_PASSWORD` to `true`, then Apply/Save and restart.
+
+The app refuses startup if protection is enabled but the secret is missing or
+the Key Vault reference is unresolved. Set `WORDCONN_REQUIRE_PASSWORD=false`
+to reopen it. Regular code deployments preserve this switch.
+The **Lock site** button appears only while protection is enabled. The same
+browser stays unlocked for up to one year, renewing on return visits. Clearing
+cookies, changing devices, locking the site, or rotating the password requires
+sign-in again. Azure may cache Key Vault references; refresh app-setting secret
+references and restart after rotation.
 
 Subsequent code deployments leave **provision** disabled. They build and check
 the app, sign in through OIDC, configure the existing site, deploy its package,
