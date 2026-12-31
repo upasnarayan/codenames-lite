@@ -36,7 +36,22 @@ jobs:
           az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
             --query "[?name=='PGHOST' || name=='PGUSER' || name=='PGDATABASE' || name=='APP_ORIGIN' || name=='WORDCONN_REQUIRE_PASSWORD'].{name:name,value:value}" -o table
           az postgres flexible-server show --resource-group "$RESOURCE_GROUP" \
-            --name "${PG_HOST%%.*}" --query "{state:state,host:fullyQualifiedDomainName,auth:authConfig}" -o json
+            --name "${PG_HOST%%.*}" --query "{state:state,host:fullyQualifiedDomainName,auth:authConfig,network:network}" -o json
+          az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query "{current:outboundIpAddresses,possible:possibleOutboundIpAddresses}" -o json > app-network.json
+          az postgres flexible-server firewall-rule list --resource-group "$RESOURCE_GROUP" \
+            --server-name "${PG_HOST%%.*}" \
+            --query "[].{start:startIpAddress,end:endIpAddress}" -o json > database-network.json
+          python3 - <<'PY'
+          import json
+          app=json.load(open("app-network.json"))
+          rules=json.load(open("database-network.json"))
+          allowed={row["start"] for row in rules if row["start"]==row["end"]}
+          current=set(app["current"].split(","))
+          print("Database firewall rules:",len(rules))
+          print("Current app addresses:",len(current))
+          print("Missing current addresses:",sorted(current-allowed))
+          PY
           az webapp log config --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
             --docker-container-logging filesystem -o none
           az webapp log download --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
