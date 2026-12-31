@@ -1,4 +1,5 @@
 import type { CategoryId } from "../shared/categories.js";
+import { CONNECTIONS } from "./connections.js";
 import { WORDS } from "./words.js";
 
 const words = (text: string): string[] => text.trim().split(/\s+/);
@@ -134,7 +135,14 @@ const CATEGORY_PACKS: Record<Exclude<CategoryId, "everything">, readonly string[
   `)
 };
 
+// Every curated connection word is part of its category pack, so boards can always
+// be built from the pack alone.
+const packs = Object.fromEntries(Object.entries(CATEGORY_PACKS).map(([category, pack]) => [
+  category,
+  [...new Set([...pack, ...CONNECTIONS[category as keyof typeof CATEGORY_PACKS].flatMap(item => item.words)])]
+])) as unknown as Record<keyof typeof CATEGORY_PACKS, readonly string[]>;
+
 export const WORD_PACKS: Record<CategoryId, readonly string[]> = {
-  everything: [...new Set(Object.values(CATEGORY_PACKS).flat())],
-  ...CATEGORY_PACKS
+  everything: [...new Set(Object.values(packs).flat())],
+  ...packs
 };

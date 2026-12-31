@@ -2,7 +2,7 @@
 
 ## Sources
 
-The original app words and 107 association groups are combined with
+The original app words and model-edited association groups are combined with
 **Princeton WordNet 3.0**. No commercial word pack is imported.
 WordNet's permissive license permits redistribution and modification with its
 copyright notice and disclaimer. Both the data directory and web app include
@@ -17,10 +17,12 @@ no room information or player data is sent to WordNet or NLTK.
 
 ## Rebuild
 
-Requires Python 3 and installed project dependencies. Use a temporary directory:
+Requires Python 3 and installed project dependencies. Use a scratch directory
+inside the project and delete it afterward:
 
 ```bash
-WORK=$(mktemp -d)
+WORK=.work
+mkdir -p "$WORK"
 curl --fail --location \
   https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip \
   -o "$WORK/wordnet.zip"
@@ -33,18 +35,32 @@ writeFileSync(process.argv[1], JSON.stringify({words: WORD_PACKS, connections: C
 ' "$WORK/seed.json"
 
 python3 scripts/build-catalog.py "$WORK/wordnet.zip" "$WORK/seed.json"
+rm -r "$WORK"
 ```
 
 The builder rejects an archive that differs from the pinned checksum. Review
-source and license changes before updating that pin. It normalizes case,
-retains alphabetic dictionary entries of 3-18 letters, deduplicates all parts of
-speech, and preserves original seed entries (including the two-letter GO).
-Gzip output is deterministic. Review the manifest and run all checks before
-committing generated changes. Remove the two downloaded temporary files afterward.
+source and license changes before updating that pin. Gzip output is deterministic.
 
-Category assignments, word eligibility, and inferred groups are generated
-heuristics. They are not human-review labels. Do not enable all dictionary
-entries merely to reach a larger playable count.
+Rules (all deterministic, in `scripts/build-catalog.py`):
+
+- **Raw vs enabled.** Every 3-18 letter WordNet lemma is stored. A word is enabled
+  only if it has at least two tagged noun/verb/adjective occurrences, is at most
+  14 letters, is not an irregular inflection or capitalized person name, is not in
+  `scripts/catalog-denylist.txt`, and has no sense flagged by the sensitive-gloss
+  patterns. Seed words skip the gloss patterns but not the denylist.
+- **Categories.** Roots are explicit noun synset IDs (checked against their lemma
+  at build time). A noun is tagged only from its primary sense; lexical files
+  `noun.animal`, `noun.plant`, and `noun.food` also map to categories.
+- **Generated groups.** Kinds-of relations up to three levels beneath a concrete
+  noun, a familiar one-word clue (primary sense, mostly-noun usage), at least five
+  enabled members whose primary noun sense is the relation, and at most 40
+  members kept by usage. Overly broad or abstract parents are skipped.
+- **Curated groups.** `src/server/connections.ts`. IDs are `seed:category:label`.
+  Review status is `model-edited`, never `reviewed`; only an SQL decision makes
+  an entry `reviewed` or `blocked`. A curated group needs six allowed words.
+
+Category assignments, eligibility, and groups remain heuristics. Do not enable
+dictionary entries merely to reach a larger playable count.
 
 ## PostgreSQL
 
@@ -56,7 +72,9 @@ The import version is recorded only after all batches succeed.
 Imports add or update entries and disable automatically imported content absent
 from the new artifact; they do not delete records or room snapshots. To retire
 content independently of an import, explicitly block it in SQL. Imported metadata does
-not override entries whose review state is `reviewed` or `blocked`. Future schema
+not override entries whose review state is `reviewed` or `blocked`. Migration 2
+adds the `model-edited` review state; `curated` rows from earlier imports are
+updated to it on import. Future schema
 changes must add a migration version, not alter an already-applied migration.
 
 Use an authorized SQL client for maintenance, and do not widen the firewall to

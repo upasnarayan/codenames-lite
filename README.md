@@ -82,27 +82,30 @@ Everything samples connection groups across categories, rather than letting the
 largest category dominate. Decades & Eras includes era-related vocabulary as well
 as the original 1980s-2000s seed; it does not offer a separate decade filter.
 
-The content catalog contains **77,130 distinct terms**, **8,537 connection
-groups**, and **105,677 word-connection links**, from Princeton WordNet 3.0 and
-the app's original vocabulary. Cross-category duplicates are counted once.
-The original lists in `src/server/words.ts`, `categories.ts`, and `connections.ts`
-are seed material, not the production catalog.
+The content catalog stores **77,197 distinct terms** (raw WordNet lemmas plus the
+app's original vocabulary), **228 connection groups**, and **1,926 word-connection
+links**. Cross-category duplicates are counted once. The original lists in
+`src/server/words.ts`, `categories.ts`, and `connections.ts` are seed material.
 
-**11,131 terms and 3,193 groups are enabled for play.** The remainder are stored
-for review, not automatically served in games. Dictionary-derived terms need
-at least two tagged occurrences in WordNet's reference corpus, a maximum of
-14 letters, and no flagged sensitive sense. Original seed words remain enabled.
-This historical corpus frequency is only a familiarity heuristic, not a modern
-popularity score or proof that a word or association has been human-reviewed.
-The sensitive-gloss filter is conservative but not comprehensive.
+**10,280 terms and all 228 stored groups are enabled for play.** The other terms
+are raw dictionary entries stored for review and never served. A dictionary term
+is enabled only if it is a noun, verb, or adjective with at least two tagged
+occurrences in WordNet's reference corpus (adverbs and irregular inflections are
+excluded), is at most 14 letters, is not a capitalized person name, and is not in
+the explicit reviewed denylist (`scripts/catalog-denylist.txt`) or flagged by a
+broadened sensitive-gloss filter. The denylist also applies to seed words.
+The corpus is historical, so frequency is only a familiarity heuristic.
 
-Dictionary groups use synonyms and up to two levels of hyponyms (more specific
-terms), with 4-80 related words and a one-word clue. Groups with at least four
-enabled terms can be sampled. Categories are automatically inferred from lexical
-types and ancestor concepts; some classifications and clues will need editing.
-Source, review status, relation type, eligibility, and usage counts are stored
-separately. This is a substantial content expansion, not a claim that every term
-or connection is familiar, suitable, or manually reviewed.
+Curated groups (about 15 to 17 per category) are **model-edited**, not
+human-reviewed. They intentionally overlap (for example KNIGHT in History and
+Games) and are not a guarantee of a safe or unambiguous clue plan. About 60 more
+groups are generated from WordNet kinds-of relations: up to three levels beneath
+one concrete noun, a familiar clue whose primary meaning is that concept, and
+members whose primary noun meaning is that concept. These are labelled
+`dictionary`. Category roots are specific WordNet synsets (not word matches), so
+unrelated senses such as the rotation sense of *revolution* are not tagged
+History. The filters are deterministic but not exhaustive; none of this proves
+every term or association is suitable or human-reviewed.
 
 In production, PostgreSQL stores the catalog in `catalog_words`,
 `catalog_categories`, `catalog_word_categories`, `catalog_connections`, and

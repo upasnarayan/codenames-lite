@@ -63,7 +63,7 @@ export function readCatalog() {
     }
     for (const word of data.words) {
       if (!/^[A-Z]{2,18}$/.test(word.word) || !["app-seed", "wordnet-3.0"].includes(word.source) ||
-          !["curated", "dictionary"].includes(word.review) || typeof word.eligible !== "boolean" ||
+          !["model-edited", "dictionary"].includes(word.review) || typeof word.eligible !== "boolean" ||
           !Number.isSafeInteger(word.usage) || word.usage < 0) {
         throw new Error("Invalid vocabulary record in catalog.");
       }
@@ -210,6 +210,18 @@ export async function initializeCatalog(pool: pg.Pool): Promise<CatalogStats> {
         CREATE INDEX catalog_connections_category ON catalog_connections(category, id) WHERE eligible;
         CREATE INDEX catalog_word_connections ON catalog_connection_words(word, connection_id);
         INSERT INTO catalog_migrations(version) VALUES (1);
+      `);
+    }
+    const upgrade = await client.query("SELECT version FROM catalog_migrations WHERE version = 2");
+    if (!upgrade.rowCount) {
+      await client.query(`
+        ALTER TABLE catalog_words DROP CONSTRAINT IF EXISTS catalog_words_review_check;
+        ALTER TABLE catalog_words ADD CONSTRAINT catalog_words_review_check
+          CHECK (review IN ('curated', 'model-edited', 'dictionary', 'reviewed', 'blocked'));
+        ALTER TABLE catalog_connections DROP CONSTRAINT IF EXISTS catalog_connections_review_check;
+        ALTER TABLE catalog_connections ADD CONSTRAINT catalog_connections_review_check
+          CHECK (review IN ('curated', 'model-edited', 'dictionary', 'reviewed', 'blocked'));
+        INSERT INTO catalog_migrations(version) VALUES (2);
       `);
     }
     const existing = await client.query<{ stats: CatalogStats }>("SELECT stats FROM catalog_imports WHERE version = $1", [version]);
