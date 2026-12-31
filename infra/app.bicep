@@ -1,23 +1,9 @@
 param appName string
 param postgresHost string
 param location string
-param deploymentPrincipalId string
-param ownerObjectIds array = []
 
 @secure()
 param databasePassword string
-
-@secure()
-param websitePassword string
-
-var vaultName = '${appName}-vault'
-var ownerPolicies = [for ownerId in ownerObjectIds: {
-  tenantId: tenant().tenantId
-  objectId: ownerId
-  permissions: {
-    secrets: ['get', 'list', 'set']
-  }
-}]
 
 resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
   name: '${appName}-plan'
@@ -32,7 +18,6 @@ resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
     reserved: true
   }
 }
-
 resource app 'Microsoft.Web/sites@2023-12-01' = {
   name: appName
   location: location
@@ -83,50 +68,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
           name: 'PGPASSWORD'
           value: databasePassword
         }
-        {
-          name: 'WORDCONN_ACCESS_PASSWORD'
-          value: '@Microsoft.KeyVault(SecretUri=https://${vaultName}.vault.azure.net/secrets/website-password/)'
-        }
       ]
     }
-  }
-}
-
-resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
-  name: vaultName
-  location: location
-  properties: {
-    tenantId: tenant().tenantId
-    sku: {
-      family: 'A'
-      name: 'standard'
-    }
-    enableRbacAuthorization: false
-    enableSoftDelete: true
-    softDeleteRetentionInDays: 7
-    accessPolicies: concat([
-      {
-        tenantId: tenant().tenantId
-        objectId: app.identity.principalId
-        permissions: {
-          secrets: ['get']
-        }
-      }
-      {
-        tenantId: tenant().tenantId
-        objectId: deploymentPrincipalId
-        permissions: {
-          secrets: ['get', 'list']
-        }
-      }
-    ], ownerPolicies)
-  }
-}
-
-resource websiteSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
-  parent: vault
-  name: 'website-password'
-  properties: {
-    value: websitePassword
   }
 }

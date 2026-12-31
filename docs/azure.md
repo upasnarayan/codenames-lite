@@ -48,19 +48,13 @@ enabled for the first deployment. This creates **paid resources** from
 `infra/main.bicep`: the hosting plan, web app, PostgreSQL server, and database.
 
 The workflow generates a database password, masks it in logs, and stores it in
-Azure app settings. It separately generates a shared website password in
-`wordconn-vault`, grants the app's managed identity secret-read access, and
-configures a Key Vault reference. Direct user Owners can retrieve and rotate
-that secret in the portal. On a retry it reuses existing passwords. It restricts
+Azure app settings. On a retry it reuses the existing database password. It restricts
 database firewall rules to the app's current outbound IP addresses. It does not
 enable access from the entire internet or all Azure services.
 
-The website's shared password is **not** the database administrator password.
-Read it privately from **Key Vault > wordconn-vault > Secrets >
-website-password > Current version**. Do not copy secret values into issues,
-repository files, workflow output, or chat. Key Vault adds small usage-based
-charges. Its secret access policies allow the app to read the password, the
-deployment identity to verify access, and direct user Owners to read or rotate it.
+Website password protection is deferred. Deployments remove the obsolete
+site-password setting; visitors can access the game without signing in.
+Never use the database administrator password as a shared website password.
 
 Subsequent code deployments leave **provision** disabled. They build and check
 the app, sign in through OIDC, configure the existing site, deploy its package,

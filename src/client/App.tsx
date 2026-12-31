@@ -322,9 +322,6 @@ export function App() {
         <span>word<span className="brand-lite">conn</span></span>
       </a>
       <div className="header-actions">
-        <button className="text-button" onClick={() => {
-          void api("/api/access/logout", {}).then(() => window.location.assign("/")).catch(err => setError(errorText(err)));
-        }}>Lock site</button>
         <span className="header-label">A multiplayer word game</span>
         <label className="theme-picker" htmlFor="color-theme">Theme
           <select id="color-theme" value={theme} onChange={event => {

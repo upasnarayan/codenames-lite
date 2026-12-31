@@ -1,20 +1,9 @@
 # WordConn
 A multiplayer word-association game.
 
-The deployed website requires a shared password stored in Azure Key Vault.
-The app's managed identity resolves it; passwords are never placed in browser
-code. Signed HttpOnly access cookies last one year and renew on return visits
-when less than three months remain. **Lock site** removes that
-browser's access cookie. Rotating the site password invalidates old cookies.
-Pages, room APIs, catalog counts, and WebSockets are gated; only the sign-in
-assets and the minimal process-health endpoint are public.
-
-Retrieve the shared password privately under **Key Vault > wordconn-vault >
-Secrets > website-password > Current version > Show secret value**. Share it
-only with intended players. It is separate from the database administrator
-password. Direct user Owners of the project resource group inherit a vault
-policy to read and rotate this secret. Other authorized administrators may need
-to grant themselves a secret access policy.
+The website is open to visitors, with no site-wide password. Share room links
+with intended players. Search indexing is discouraged with `noindex, nofollow`,
+but that is not access control.
 
 Dark green is the default theme. The header's **Theme** selector also offers
 Blue, Purple, Rose, Amber, and Teal. The choice is saved on that browser. Each
@@ -182,11 +171,9 @@ instances. Adding those requires database-level concurrency control and shared
 message delivery. Restart deployments briefly disconnect clients; they retry
 and fetch the saved state.
 
-There are no player accounts or public room listings. Anyone with the website
-password and an invite can join
-the lobby and choose an available role, including spymaster. Share links and the
-password only with intended players. This is shared-password access, not
-per-person authorization or an organization identity portal.
+There are no player accounts or public room listings. Anyone with an invite can join
+the lobby and choose an available role, including spymaster. Share links only
+with intended players. This is not an organization identity portal.
 
 Stored data includes display names, board state, action history, and hashed seat
 credentials. The app prunes expired rooms every five minutes and at startup;

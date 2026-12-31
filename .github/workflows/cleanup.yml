@@ -41,10 +41,6 @@ jobs:
           hostname=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
             --query defaultHostName -o tsv)
           curl --fail --silent --show-error --max-time 60 "https://$hostname/api/health"
-          WORDCONN_ACCESS_PASSWORD=$(az keyvault secret show --vault-name "${APP_NAME}-vault" \
-            --name website-password --query value -o tsv)
-          printf '::add-mask::%s\n' "$WORDCONN_ACCESS_PASSWORD"
-          export WORDCONN_ACCESS_PASSWORD
           node scripts/smoke-live.mjs "https://$hostname"
           exists=$(az group exists --name "$LEGACY_GROUP" -o tsv)
           if [ "$exists" = "false" ]; then
